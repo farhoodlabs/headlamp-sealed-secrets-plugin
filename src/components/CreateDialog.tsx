@@ -19,13 +19,14 @@ import { useLocation } from 'react-router-dom';
 import { useAsyncResult } from '../hooks/useAsyncResult';
 import { useCanCreate } from '../hooks/useCanCreate';
 import { useControllerConfig } from '../hooks/useControllerConfig';
+import { useMessages } from '../hooks/useMessages';
 import { fetchCertificate } from '../lib/controller';
 import { errorMessage } from '../lib/errors';
-import { sealSecret } from '../lib/seal';
+import { MAX_SECRET_BYTES, sealSecret } from '../lib/seal';
 import { SealedSecret } from '../lib/SealedSecretCRD';
 import { SECRET_TYPES } from '../lib/secretTypes';
 import { isValidDnsLabel } from '../lib/validators';
-import { SealedSecretScope } from '../types';
+import { ControllerConfig, SealedSecretScope } from '../types';
 import { CertificateSummary } from './CertificateSummary';
 
 const SCOPES: { scope: SealedSecretScope; label: string }[] = [
@@ -40,6 +41,9 @@ interface Entry {
   text: string;
   /** Content of a file, used instead of the text */
   file?: { name: string; content: Uint8Array };
+  pending?: string;
+  fileError?: string;
+  suggestion?: boolean;
   visible: boolean;
 }
 
@@ -54,38 +58,64 @@ interface EntryRowProps {
 }
 
 function EntryRow({ entry, onChange, onRemove }: EntryRowProps) {
+  const t = useMessages();
   const { key, text, file, visible } = entry;
-  const label = key || 'new key';
+  const read = React.useRef(0);
+  const label = key || t('new key');
 
   async function handleFile(event: React.ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0];
     event.target.value = '';
     if (!selected) return;
-    const content = new Uint8Array(await selected.arrayBuffer());
-    onChange({ file: { name: selected.name, content }, text: '', key: key || selected.name });
+    const request = ++read.current;
+    onChange({ file: undefined, pending: selected.name, fileError: undefined });
+    if (selected.size > MAX_SECRET_BYTES) {
+      onChange({
+        pending: undefined,
+        fileError: 'This file exceeds 1 MiB. Choose a smaller file.',
+      });
+      return;
+    }
+    try {
+      const content = new Uint8Array(await selected.arrayBuffer());
+      if (request === read.current) {
+        onChange({ file: { name: selected.name, content }, text: '', pending: undefined });
+      }
+    } catch {
+      if (request === read.current) {
+        onChange({
+          pending: undefined,
+          fileError: 'Could not read this file. Retry or remove it.',
+        });
+      }
+    }
   }
 
   return (
     <Box
       role="group"
-      aria-label={`Entry ${label}`}
+      aria-label={t('Entry {{key}}', { key: label })}
       sx={{ display: 'flex', gap: 1, mb: 2, alignItems: 'flex-start' }}
     >
       <TextField
-        label="Key"
+        label={t('Key')}
         size="small"
         value={key}
-        onChange={event => onChange({ key: event.target.value })}
+        onChange={event => onChange({ key: event.target.value, suggestion: false })}
         sx={{ flex: 1 }}
       />
       <TextField
-        label="Value"
+        label={t('Value')}
         size="small"
         multiline
         maxRows={8}
-        value={file ? `${file.name} (${file.content.length} bytes)` : text}
+        value={entry.pending ?? (file ? `${file.name} (${file.content.length} bytes)` : text)}
+        error={!!entry.fileError}
+        helperText={
+          entry.fileError ? t(entry.fileError) : entry.pending ? t('Reading file…') : undefined
+        }
         onChange={event => onChange({ text: event.target.value })}
-        disabled={!!file}
+        disabled={!!file || !!entry.pending}
         autoComplete="off"
         spellCheck={false}
         sx={{
@@ -94,35 +124,41 @@ function EntryRow({ entry, onChange, onRemove }: EntryRowProps) {
           '& textarea': { WebkitTextSecurity: visible || file ? 'none' : 'disc' },
         }}
         InputProps={{
-          endAdornment: file ? (
-            <IconButton
-              size="small"
-              onClick={() => onChange({ file: undefined })}
-              aria-label={`Remove file of ${label}`}
-            >
-              <Icon icon="mdi:close" />
-            </IconButton>
-          ) : (
-            <IconButton
-              size="small"
-              onClick={() => onChange({ visible: !visible })}
-              aria-label={`${visible ? 'Hide' : 'Show'} value of ${label}`}
-            >
-              <Icon icon={visible ? 'mdi:eye-off' : 'mdi:eye'} />
-            </IconButton>
-          ),
+          endAdornment:
+            file || entry.pending || entry.fileError ? (
+              <IconButton
+                size="small"
+                onClick={() => {
+                  read.current++;
+                  onChange({ file: undefined, pending: undefined, fileError: undefined });
+                }}
+                aria-label={t('Remove file of {{key}}', { key: label })}
+              >
+                <Icon icon="mdi:close" />
+              </IconButton>
+            ) : (
+              <IconButton
+                size="small"
+                onClick={() => onChange({ visible: !visible })}
+                aria-label={t(visible ? 'Hide value of {{key}}' : 'Show value of {{key}}', {
+                  key: label,
+                })}
+              >
+                <Icon icon={visible ? 'mdi:eye-off' : 'mdi:eye'} />
+              </IconButton>
+            ),
         }}
       />
-      <IconButton component="label" title="Use the content of a file">
+      <IconButton component="label" title={t('Use the content of a file')}>
         <Icon icon="mdi:file-upload-outline" />
         <input
           type="file"
           hidden
           onChange={handleFile}
-          aria-label={`Use a file as value of ${label}`}
+          aria-label={t('Use a file as value of {{key}}', { key: label })}
         />
       </IconButton>
-      <IconButton onClick={onRemove} aria-label={`Remove ${label}`}>
+      <IconButton onClick={onRemove} aria-label={t('Remove {{key}}', { key: label })}>
         <Icon icon="mdi:delete" />
       </IconButton>
     </Box>
@@ -137,6 +173,40 @@ function useFilteredNamespace(): string {
 
 /** Creates a SealedSecret from values that are encrypted in the browser. */
 export function CreateDialog({ onClose }: { onClose: () => void }) {
+  const t = useMessages();
+  const clusters = K8s.useSelectedClusters();
+  if (clusters.length !== 1) {
+    return (
+      <Dialog open onClose={onClose} title={t('Create Sealed Secret')}>
+        <DialogContent>
+          {t('Select a single cluster in Headlamp before creating a SealedSecret.')}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>{t('Close')}</Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
+  return <ClusterCreate key={clusters[0]} cluster={clusters[0]} onClose={onClose} />;
+}
+
+function ClusterCreate({ cluster, onClose }: { cluster: string; onClose: () => void }) {
+  const { config } = useControllerConfig(cluster);
+  return (
+    <CreateForm key={JSON.stringify(config)} cluster={cluster} config={config} onClose={onClose} />
+  );
+}
+
+function CreateForm({
+  cluster,
+  config,
+  onClose,
+}: {
+  cluster: string;
+  config: ControllerConfig;
+  onClose: () => void;
+}) {
+  const t = useMessages();
   const [name, setName] = React.useState('');
   const [namespace, setNamespace] = React.useState(useFilteredNamespace());
   const [scope, setScope] = React.useState<SealedSecretScope>('strict');
@@ -146,35 +216,46 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
   const [creating, setCreating] = React.useState(false);
 
   const { enqueueSnackbar } = useSnackbar();
-  const { cluster, config } = useControllerConfig();
   const {
     value: certificate,
     error: certificateError,
     reload,
   } = useAsyncResult(React.useCallback(() => fetchCertificate(cluster, config), [cluster, config]));
-  const [namespaces] = K8s.ResourceClasses.Namespace.useList();
-  const canCreate = useCanCreate(namespace);
+  const [namespaces] = K8s.ResourceClasses.Namespace.useList({ cluster });
+  const canCreate = useCanCreate(cluster, namespace);
 
   function changeEntry(id: number, change: Partial<Entry>) {
     setEntries(current =>
-      current.map(entry => (entry.id === id ? { ...entry, ...change } : entry))
+      current.map(entry => {
+        if (entry.id !== id) return entry;
+        const next = { ...entry, ...change };
+        if (change.file && !entry.key) next.key = change.file.name;
+        return next;
+      })
     );
   }
 
   function changeType(newType: string) {
     setType(newType);
-    const keys = SECRET_TYPES.find(candidate => candidate.type === newType)?.keys ?? [];
+    const selected = SECRET_TYPES.find(candidate => candidate.type === newType);
+    const keys = selected?.keys ?? [];
     setEntries(current => {
       // Drop rows without a value, they are blank or left over from another type.
-      const kept = current.filter(entry => entry.text || entry.file);
+      const kept = current.filter(
+        entry => entry.text || entry.file || entry.pending || entry.fileError
+      );
       const missing = keys.filter(key => !kept.some(entry => entry.key === key));
-      const result = [...kept, ...missing.map(newEntry)];
+      const result = [
+        ...kept,
+        ...missing.map(key => ({ ...newEntry(key), suggestion: selected?.anyKey })),
+      ];
       return result.length > 0 ? result : [newEntry()];
     });
   }
 
+  const filesBlocked = entries.some(entry => entry.pending || entry.fileError);
   async function handleCreate() {
-    if (!certificate) return;
+    if (!certificate || filesBlocked || creating || canCreate === false) return;
     const encoder = new TextEncoder();
     const sealed = sealSecret(
       {
@@ -183,13 +264,13 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
         scope,
         type,
         entries: entries
-          .filter(entry => !isBlank(entry))
+          .filter(entry => !isBlank(entry) && (!entry.suggestion || entry.text || entry.file))
           .map(({ key, text, file }) => ({ key, value: file?.content ?? encoder.encode(text) })),
       },
       certificate
     );
     if (!sealed.ok) {
-      setError(sealed.error);
+      setError(t(sealed.error));
       return;
     }
 
@@ -206,10 +287,13 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog open onClose={onClose} title="Create Sealed Secret" maxWidth="md" fullWidth>
+    <Dialog open onClose={onClose} title={t('Create Sealed Secret')} maxWidth="md" fullWidth>
       <DialogContent>
+        <Typography>
+          {t('Cluster')}: {cluster}
+        </Typography>
         <TextField
-          label="Name"
+          label={t('Name')}
           value={name}
           onChange={event => setName(event.target.value)}
           fullWidth
@@ -224,20 +308,20 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
           renderInput={params => (
             <TextField
               {...params}
-              label="Namespace"
+              label={t('Namespace')}
               required
               margin="dense"
               error={canCreate === false}
               helperText={
                 canCreate === false &&
-                'You are not allowed to create SealedSecrets in this namespace'
+                t('You are not allowed to create SealedSecrets in this namespace')
               }
             />
           )}
         />
         <TextField
           select
-          label="Scope"
+          label={t('Scope')}
           value={scope}
           onChange={event => setScope(event.target.value as SealedSecretScope)}
           fullWidth
@@ -245,13 +329,13 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
         >
           {SCOPES.map(({ scope, label }) => (
             <MenuItem key={scope} value={scope}>
-              {label}
+              {t(label)}
             </MenuItem>
           ))}
         </TextField>
         <TextField
           select
-          label="Type"
+          label={t('Type')}
           value={type}
           onChange={event => changeType(event.target.value)}
           fullWidth
@@ -259,13 +343,13 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
         >
           {SECRET_TYPES.map(({ type, label }) => (
             <MenuItem key={type} value={type}>
-              {label}
+              {t(label)}
             </MenuItem>
           ))}
         </TextField>
 
         <Typography variant="h6" sx={{ mt: 2, mb: 1 }}>
-          Data
+          {t('Data')}
         </Typography>
         {entries.map(entry => (
           <EntryRow
@@ -279,11 +363,11 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
           startIcon={<Icon icon="mdi:plus" />}
           onClick={() => setEntries(current => [...current, newEntry()])}
         >
-          Add key
+          {t('Add key')}
         </Button>
 
         <Typography variant="h6" sx={{ mt: 2, mb: 1 }}>
-          Sealing Certificate
+          {t('Sealing Certificate')}
         </Typography>
         <Typography variant="body2" color="text.secondary" paragraph>
           The values are encrypted in your browser with the certificate of{' '}
@@ -291,13 +375,13 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
           them.
         </Typography>
         {certificate && <CertificateSummary info={certificate.info} />}
-        {!certificate && !certificateError && <Loader title="Loading certificate" />}
+        {!certificate && !certificateError && <Loader title={t('Loading certificate')} />}
         {certificateError && (
           <Alert
             severity="error"
             action={
               <Button color="inherit" size="small" onClick={reload}>
-                Retry
+                {t('Retry')}
               </Button>
             }
           >
@@ -311,13 +395,13 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>{t('Cancel')}</Button>
         <Button
           variant="contained"
           onClick={handleCreate}
-          disabled={!certificate || creating || canCreate === false}
+          disabled={!certificate || filesBlocked || creating || canCreate === false}
         >
-          Create
+          {t('Create')}
         </Button>
       </DialogActions>
     </Dialog>

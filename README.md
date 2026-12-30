@@ -11,7 +11,7 @@ A [Headlamp](https://headlamp.dev) plugin for [Bitnami Sealed Secrets](https://g
 - **List** SealedSecrets with scope and sync status, with search, sorting and namespace filter
 - **Create** SealedSecrets in all three scopes (strict, namespace-wide, cluster-wide) and for common Secret types, from text or files
 - **Re-encrypt** a SealedSecret with the current sealing key
-- **Look up values** of the resulting Secret, if you are allowed to read it
+- **Look up values** of the resulting Secret, when ownership is verified and you have permission to read it
 - **Sealing keys**: see the current certificate and its expiry, and download it for `kubeseal --cert`
 - Shows on the details page of a Secret which SealedSecret manages it
 - Respects your Kubernetes permissions, including access to single namespaces only
@@ -25,9 +25,13 @@ A [Headlamp](https://headlamp.dev) plugin for [Bitnami Sealed Secrets](https://g
 
 **Headlamp desktop:** open the Plugin Catalog, search for "Sealed Secrets" and install it.
 
-**Headlamp in a cluster:** add the plugin to the values of the Headlamp Helm chart:
+**Headlamp in a cluster** uses the plugin list in the Headlamp Helm chart values.
+
+Keep all existing plugins in the list. On newer charts such as v0.47, `pluginsManager.config` takes precedence over `configContent`. If you use structured configuration, append the entry to `pluginsManager.config.plugins` there. The example below also works on v0.42. Enable watching as shown or restart Headlamp after installation. Reload the browser and verify the loaded `sealed-secrets` version under **Settings → Plugins**.
 
 ```yaml
+config:
+  watchPlugins: true
 pluginsManager:
   enabled: true
   configContent: |

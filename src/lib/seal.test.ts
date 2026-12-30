@@ -46,6 +46,16 @@ describe('sealSecret', () => {
     expect(result.ok && result.value.metadata).toEqual({ name: 'my-secret', namespace: 'team-a' });
   });
 
+  it('checks expiry again at submission', () => {
+    const cert = certificate();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(cert.info.validTo.getTime() + 1000);
+    try {
+      expect(sealSecret(input, cert).ok).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('refuses an expired certificate, like kubeseal', () => {
     const result = sealSecret(input, certificate(-1));
     expect(result).toEqual({ ok: false, error: expect.stringContaining('expired') });
@@ -89,9 +99,18 @@ describe('validateSecretInput', () => {
     expect(validateSecretInput({ ...input, ...change })).toMatch(message);
   });
 
+  it.each(['[1]', 'null', 'invalid', 'true', '"value"'])(
+    'rejects invalid image pull config %s',
+    text => {
+      const entries = [{ key: '.dockerconfigjson', value: new TextEncoder().encode(text) }];
+      expect(
+        validateSecretInput({ ...input, type: 'kubernetes.io/dockerconfigjson', entries })
+      ).toBe('.dockerconfigjson must contain a UTF-8 JSON object');
+    }
+  );
   it('accepts an image pull secret and basic-auth with only a password', () => {
     const type = 'kubernetes.io/dockerconfigjson';
-    const entries = [{ key: '.dockerconfigjson', value }];
+    const entries = [{ key: '.dockerconfigjson', value: new TextEncoder().encode('{"auths":{}}') }];
     expect(validateSecretInput({ ...input, type, entries })).toBeUndefined();
     expect(validateSecretInput({ ...input, type: 'kubernetes.io/basic-auth' })).toBeUndefined();
   });

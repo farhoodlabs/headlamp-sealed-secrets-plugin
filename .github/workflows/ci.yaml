@@ -61,17 +61,9 @@ jobs:
         env:
           HEADLAMP_VERSION: ${{ matrix.headlamp }}
       - run: pnpm run e2e
-      - name: Show logs
-        if: failure()
-        run: |
-          docker logs --tail 50 sealed-secrets-e2e-headlamp
-          kubectl --kubeconfig e2e/.work/kubeconfig -n kube-system logs deployment/sealed-secrets-controller --tail 50
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: smoke-test-${{ matrix.headlamp }}
-          path: e2e/.work/results
-          retention-days: 7
+      - name: Remove isolated test cluster and credentials
+        if: always()
+        run: e2e/down.sh
 
   audit:
     name: Security audit

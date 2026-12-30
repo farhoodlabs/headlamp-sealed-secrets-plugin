@@ -18,7 +18,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -56,23 +56,57 @@ jobs:
           pnpm run package
           node scripts/artifacthub.mjs release "$GITHUB_REPOSITORY" "sealed-secrets-$VERSION.tar.gz"
           pnpm run artifacthub:check
-          tar -tzf "sealed-secrets-$VERSION.tar.gz" | tee /dev/stderr | grep -q '/main.js$'
+          # Publish only the runtime, translations and reviewed public documentation.
+          archive="sealed-secrets-$VERSION.tar.gz"
+          tar -tzf "$archive" > "$RUNNER_TEMP/package-list"
+          grep -q '/main.js$' "$RUNNER_TEMP/package-list"
+          if grep -qvE '^[a-zA-Z0-9_-]+/((LICENSE|README\.md|main\.js|package\.json)|locales/([a-zA-Z-]+/(translation\.json)?)?)?$' "$RUNNER_TEMP/package-list"; then
+            echo "::error::Unexpected release file. Review the package contents before publication."
+            exit 1
+          fi
 
-      - name: Tag and publish
+      - name: Prepare candidate
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "release/v$VERSION"
           git commit -m "release: v$VERSION" package.json artifacthub-pkg.yml
+          git push origin "release/v$VERSION"
+
+      - name: Require candidate CI and topology checks before publishing
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          branch="release/v$VERSION"
+          sha=$(git rev-parse HEAD)
+          # Pushes with GITHUB_TOKEN do not trigger CI. Dispatch on this exact branch.
+          for workflow in ci.yaml topology-hygiene.yaml; do
+            gh workflow run "$workflow" --ref "$branch"
+          done
+          for workflow in ci.yaml topology-hygiene.yaml; do
+            while true; do
+              run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
+                -f event=workflow_dispatch -f branch="$branch" -f head_sha="$sha" \
+                --jq '.workflow_runs[0] | [.status, .conclusion, .html_url] | @tsv')
+              read -r status result url <<< "$run"
+              if [[ "$status" == completed ]]; then
+                echo "$workflow $result $url"
+                [[ "$result" == success ]] || exit 1
+                break
+              fi
+              sleep 15
+            done
+          done
+          test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$sha"
+
+      - name: Tag and publish the checked commit
+        run: |
           git tag "v$VERSION"
-          git push origin "release/v$VERSION" "v$VERSION"
-          gh release create "v$VERSION" --title "v$VERSION" --generate-notes "sealed-secrets-$VERSION.tar.gz"
+          git push origin "v$VERSION"
+          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --generate-notes "sealed-secrets-$VERSION.tar.gz"
 
       - name: Prepare version bump PR
         run: |
-          gh workflow run ci.yaml --ref "release/v$VERSION"
-          # topology-hygiene is a required check
-          gh workflow run topology-hygiene.yaml --ref "release/v$VERSION"
           # The workflow does not open the PR itself: that needs a repository setting which
           # also allows workflows to approve PRs.
           URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...release/v$VERSION?expand=1&title=release:%20v$VERSION"

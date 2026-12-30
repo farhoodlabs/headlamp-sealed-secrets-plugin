@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-30
+
+### Fixed
+
+- Require a single cluster for Create. Clear previous certificate data when the controller changes.
+- Reject incomplete rotation responses and unfinished file reads. Validate image pull JSON and allow one-field basic authentication.
+- Report pending reconciliation and active keys accurately. Verify Secret ownership and honor named read grants.
+- Keep invalid settings local, preserve UTF-8 byte order marks and correct scope, CI and Helm instructions.
+
+### Changed
+
+- Run candidate checks before publishing, isolate smoke fixtures and keep browser captures out of CI artifacts.
+
 ## [1.1.0] - 2026-12-30
 
 The plugin moved to [farhoodlabs/headlamp-sealed-secrets-plugin](https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin).
@@ -219,7 +232,9 @@ Version 0.2.3 was published but with checksum mismatch on Artifact Hub. Supersed
 - Dependencies: node-forge for cryptography
 - Compatible with Headlamp v0.13.0+
 
-[Unreleased]: https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin/releases/tag/v1.1.0
 [1.0.0]: https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin/compare/v0.2.24...v1.0.0
 [0.2.24]: https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin/compare/v0.2.22...v0.2.23

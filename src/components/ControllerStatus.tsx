@@ -2,6 +2,7 @@ import { Loader, StatusLabel } from '@kinvolk/headlamp-plugin/lib/CommonComponen
 import { Box, Typography } from '@mui/material';
 import React from 'react';
 import { useControllerHealth } from '../hooks/useControllerHealth';
+import { useMessages } from '../hooks/useMessages';
 import { ControllerConfig } from '../types';
 
 interface ControllerStatusProps {
@@ -10,14 +11,15 @@ interface ControllerStatusProps {
 }
 
 export function ControllerStatus({ cluster, config }: ControllerStatusProps) {
+  const t = useMessages();
   const health = useControllerHealth(cluster, config);
 
-  if (!health) return <Loader title="Checking the controller" size={20} noContainer />;
+  if (!health) return <Loader title={t('Checking the controller')} size={20} noContainer />;
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }} role="status">
       <StatusLabel status={health.healthy ? 'success' : 'error'}>
-        {health.healthy ? 'Healthy' : 'Not available'}
+        {t(health.healthy ? 'Healthy' : 'Not available')}
       </StatusLabel>
       <Typography variant="caption" color="text.secondary">
         {health.healthy ? `${health.latencyMs} ms` : health.error}

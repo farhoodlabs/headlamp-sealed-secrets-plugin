@@ -1,6 +1,8 @@
 # ADR 003: Client-Side Encryption
 
-**Status**: Accepted
+**Status**: Accepted (design rationale only)
+
+> Historical example. The pre-1.1 encoding below is obsolete and incompatible with the controller. Use the [current implementation](../../../src/lib/crypto.ts), [interoperability tests](../../../src/lib/crypto.test.ts) and [controller smoke test](../../../e2e/smoke.spec.ts).
 
 **Date**: 2026-02-11
 

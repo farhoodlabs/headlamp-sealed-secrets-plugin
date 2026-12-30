@@ -28,13 +28,28 @@ export interface SecretInput {
 }
 
 /** Limit of the API server for the data of a Secret. */
-const MAX_SECRET_BYTES = 1024 * 1024;
+export const MAX_SECRET_BYTES = 1024 * 1024;
 
 const SCOPE_ANNOTATIONS: Record<SealedSecretScope, Record<string, string> | undefined> = {
   strict: undefined,
   'namespace-wide': { [NAMESPACE_WIDE_ANNOTATION]: 'true' },
   'cluster-wide': { [CLUSTER_WIDE_ANNOTATION]: 'true' },
 };
+
+function validateDockerConfig(type: string, entries: SecretInput['entries']) {
+  if (type !== 'kubernetes.io/dockerconfigjson') return;
+  const data = entries.find(({ key }) => key === '.dockerconfigjson')?.value;
+  if (!data) return;
+  try {
+    const parsed: unknown = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
+    );
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return;
+  } catch {
+    // A parser error can include part of the user's value.
+  }
+  return '.dockerconfigjson must contain a UTF-8 JSON object';
+}
 
 /** @returns an error message, or undefined if the input can be sealed */
 export function validateSecretInput({
@@ -56,7 +71,8 @@ export function validateSecretInput({
     (duplicate !== undefined ? `Key "${duplicate}" is used more than once` : undefined) ??
     validateTypeKeys(type, keys) ??
     (empty ? `The value of "${empty.key}" is empty` : undefined) ??
-    (size > MAX_SECRET_BYTES ? 'The values must not be larger than 1 MiB in total' : undefined)
+    (size > MAX_SECRET_BYTES ? 'The values must not be larger than 1 MiB in total' : undefined) ??
+    validateDockerConfig(type, entries)
   );
 }
 
@@ -68,7 +84,8 @@ export function sealSecret(
   const invalid = validateSecretInput(input);
   if (invalid) return Err(invalid);
   // kubeseal refuses this as well: the controller has most likely lost its key renewal.
-  if (certificate.info.isExpired) return Err('The certificate of the controller has expired');
+  if (certificate.info.validTo.getTime() <= Date.now())
+    return Err('The certificate of the controller has expired');
 
   const { name, namespace, scope, type, entries } = input;
   const encryptedData = encryptData(

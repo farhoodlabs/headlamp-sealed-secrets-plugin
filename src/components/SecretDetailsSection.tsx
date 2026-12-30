@@ -1,6 +1,7 @@
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import { Link, NameValueTable, SectionBox } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React from 'react';
+import { useMessages } from '../hooks/useMessages';
 import { DETAILS_ROUTE, formatScope, SealedSecret } from '../lib/SealedSecretCRD';
 import { SyncStatusLabel } from './SyncStatusLabel';
 
@@ -8,17 +9,29 @@ interface OwnerSectionProps {
   name: string;
   namespace: string;
   cluster: string;
+  uid: string;
 }
 
-function OwnerSection({ name, namespace, cluster }: OwnerSectionProps) {
+function OwnerSection({ name, namespace, cluster, uid }: OwnerSectionProps) {
+  const t = useMessages();
   const [sealedSecret, error] = SealedSecret.useGet(name, namespace, { cluster });
 
+  if (!sealedSecret || !uid || sealedSecret.metadata.uid !== uid) {
+    if (!sealedSecret && !error) return null;
+    return (
+      <SectionBox title="Sealed Secret">
+        {error
+          ? `Failed to load the SealedSecret: ${error.message}`
+          : 'The referenced SealedSecret has been replaced.'}
+      </SectionBox>
+    );
+  }
   return (
     <SectionBox title="Sealed Secret">
       <NameValueTable
         rows={[
           {
-            name: 'Managed by',
+            name: t('Managed by'),
             value: (
               <Link routeName={DETAILS_ROUTE} params={{ namespace, name }} activeCluster={cluster}>
                 {name}
@@ -26,19 +39,14 @@ function OwnerSection({ name, namespace, cluster }: OwnerSectionProps) {
             ),
           },
           {
-            name: 'Scope',
+            name: t('Scope'),
             hide: !sealedSecret,
-            value: sealedSecret && formatScope(sealedSecret.scope),
+            value: sealedSecret && t(formatScope(sealedSecret.scope)),
           },
           {
-            name: 'Sync Status',
+            name: t('Sync Status'),
             hide: !sealedSecret,
             value: sealedSecret && <SyncStatusLabel status={sealedSecret.syncStatus} />,
-          },
-          {
-            name: 'Error',
-            hide: !error,
-            value: `Failed to load the SealedSecret: ${error?.message}`,
           },
         ]}
       />
@@ -51,12 +59,16 @@ export function SecretDetailsSection({ resource }: { resource: K8s.cluster.KubeO
   if (resource?.kind !== 'Secret') return null;
 
   const owner = resource.metadata.ownerReferences?.find(
-    ref => ref.kind === SealedSecret.kind && ref.apiVersion.split('/')[0] === 'bitnami.com'
+    ref =>
+      ref.controller &&
+      ref.kind === SealedSecret.kind &&
+      ref.apiVersion.split('/')[0] === 'bitnami.com'
   );
   if (!owner) return null;
 
   return (
     <OwnerSection
+      uid={owner.uid}
       name={owner.name}
       namespace={resource.metadata.namespace ?? ''}
       cluster={resource.cluster}

@@ -1,4 +1,3 @@
-import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import React from 'react';
 import { SealedSecret } from '../lib/SealedSecretCRD';
 import { isValidDnsLabel } from '../lib/validators';
@@ -11,8 +10,7 @@ const DEBOUNCE_MS = 300;
  * @returns undefined while unknown, or if the check itself failed. The API server has the
  *   last word in any case.
  */
-export function useCanCreate(namespace: string): boolean | undefined {
-  const cluster = K8s.useCluster() ?? undefined;
+export function useCanCreate(cluster: string, namespace: string): boolean | undefined {
   const [allowed, setAllowed] = React.useState<boolean>();
 
   React.useEffect(() => {

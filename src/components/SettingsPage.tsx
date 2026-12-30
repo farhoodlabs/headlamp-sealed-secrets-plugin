@@ -6,6 +6,7 @@ import {
 } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import { Button, MenuItem, TextField, Typography } from '@mui/material';
 import React from 'react';
+import { useMessages } from '../hooks/useMessages';
 import { DEFAULT_CONFIG, PluginSettings, resolveConfig } from '../lib/config';
 import { isValidDnsLabel } from '../lib/validators';
 import { ControllerConfig } from '../types';
@@ -29,26 +30,41 @@ const FIELDS: { field: keyof ControllerConfig; label: string; help: string }[] =
 /**
  * Settings page of the plugin.
  *
- * Headlamp holds the draft (`data`), and stores it when the user presses its Save button.
+ * Headlamp saves the entire object. Keep incomplete edits here and pass only
+ * valid pairs to the host. Cancel and Save both unmount this component.
  */
 export function SettingsPage({ data, onDataChange }: PluginSettingsDetailsProps) {
+  const t = useMessages();
   const settings = data as PluginSettings | undefined;
+  const initial = React.useRef(settings);
+  const [drafts, setDrafts] = React.useState<Record<string, ControllerConfig>>({});
   const clusters = Object.keys(K8s.useClustersConf() ?? {});
   const [selected, setSelected] = React.useState<string>();
   const cluster = selected ?? clusters[0];
 
-  if (!cluster) return <EmptyContent>No clusters are configured.</EmptyContent>;
+  if (!cluster) return <EmptyContent>{t('No clusters are configured.')}</EmptyContent>;
 
-  const saved = resolveConfig(settings, cluster);
-  const draft = { ...saved, ...settings?.clusters?.[cluster] };
+  const draft = drafts[cluster] ?? resolveConfig(settings, cluster);
   const isValid = FIELDS.every(({ field }) => isValidDnsLabel(draft[field]));
 
   function update(config: ControllerConfig) {
-    onDataChange?.({ ...settings, clusters: { ...settings?.clusters, [cluster]: config } });
+    const next = { ...drafts, [cluster]: config };
+    setDrafts(next);
+    const valid = Object.fromEntries(
+      Object.entries(next).filter(([, pair]) =>
+        FIELDS.every(({ field }) => isValidDnsLabel(pair[field]))
+      )
+    );
+    const saved = initial.current;
+    onDataChange?.(
+      Object.keys(valid).length
+        ? { ...saved, clusters: { ...saved?.clusters, ...valid } }
+        : saved ?? {}
+    );
   }
 
   return (
-    <SectionBox title="Sealed Secrets Controller">
+    <SectionBox title={t('Sealed Secrets Controller')}>
       <Typography paragraph color="text.secondary">
         Where the plugin finds the Sealed Secrets controller. This is saved in your browser,
         separately for every cluster.
@@ -56,7 +72,7 @@ export function SettingsPage({ data, onDataChange }: PluginSettingsDetailsProps)
       <NameValueTable
         rows={[
           {
-            name: 'Cluster',
+            name: t('Cluster'),
             value: (
               <TextField
                 select
@@ -64,7 +80,7 @@ export function SettingsPage({ data, onDataChange }: PluginSettingsDetailsProps)
                 size="small"
                 value={cluster}
                 onChange={event => setSelected(event.target.value)}
-                inputProps={{ 'aria-label': 'Cluster' }}
+                inputProps={{ 'aria-label': t('Cluster') }}
               >
                 {clusters.map(name => (
                   <MenuItem key={name} value={name}>
@@ -75,7 +91,7 @@ export function SettingsPage({ data, onDataChange }: PluginSettingsDetailsProps)
             ),
           },
           ...FIELDS.map(({ field, label, help }) => ({
-            name: label,
+            name: t(label),
             value: (
               <TextField
                 fullWidth
@@ -83,23 +99,23 @@ export function SettingsPage({ data, onDataChange }: PluginSettingsDetailsProps)
                 value={draft[field]}
                 onChange={event => update({ ...draft, [field]: event.target.value.trim() })}
                 error={!isValidDnsLabel(draft[field])}
-                helperText={isValidDnsLabel(draft[field]) ? help : INVALID_NAME}
-                inputProps={{ 'aria-label': label }}
+                helperText={t(isValidDnsLabel(draft[field]) ? help : INVALID_NAME)}
+                inputProps={{ 'aria-label': t(label) }}
               />
             ),
           })),
           {
-            name: 'Status',
+            name: t('Status'),
             value: isValid ? (
               <ControllerStatus cluster={cluster} config={draft} />
             ) : (
-              'Invalid settings are not used'
+              t('Invalid settings are not used')
             ),
           },
         ]}
       />
       <Button onClick={() => update(DEFAULT_CONFIG)} sx={{ mt: 2 }}>
-        Reset to defaults
+        {t('Reset to defaults')}
       </Button>
     </SectionBox>
   );

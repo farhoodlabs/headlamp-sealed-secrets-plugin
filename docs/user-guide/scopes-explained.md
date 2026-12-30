@@ -1,393 +1,56 @@
-# Scopes Explained
+# Choosing a sealing scope
 
-Understanding SealedSecret scopes and when to use each one.
+Scope controls where an encrypted value can be reused with the same sealing keys. Start with strict scope. A broader scope allows anyone with a copy of the ciphertext and permission to submit a SealedSecret to reuse that value in more places.
 
-## What are Scopes?
+| Scope | Bound to | Rename the Secret | Change namespace | Annotation set to `"true"` |
+| --- | --- | --- | --- | --- |
+| strict | Namespace and Secret name | No | No | Neither |
+| namespace-wide | Namespace | Yes | No | `sealedsecrets.bitnami.com/namespace-wide` |
+| cluster-wide | Neither | Yes | Yes | `sealedsecrets.bitnami.com/cluster-wide` |
 
-Scopes determine **where** a SealedSecret can be unsealed. They control the binding between the encrypted data and its Kubernetes resource identity (namespace and/or name).
+The **data key** (for example, `token`) can be renamed in every scope. The application and Secret type may still require the original key. Cluster-wide scope does not make ciphertext portable to clusters with different sealing keys.
 
-Think of scopes as **security levels** for your encrypted secrets:
-- **Strict** = Locked to specific name + namespace (most secure)
-- **Namespace-wide** = Locked to namespace (can rename)
-- **Cluster-wide** = Can move anywhere (least secure)
+## Generate examples offline
 
-## The Three Scopes
-
-### Strict Scope (Recommended)
-
-**Binding**: Namespace + Name + Key
-
-The sealed secret can ONLY be unsealed if all three match:
-- ✅ Same namespace
-- ✅ Same secret name
-- ✅ Same key name
-
-**Example:**
-```yaml
-apiVersion: bitnami.com/v1alpha1
-kind: SealedSecret
-metadata:
-  name: db-credentials
-  namespace: production
-spec:
-  encryptedData:
-    password: AgB...  # Can ONLY be unsealed as:
-                      # - name: db-credentials
-                      # - namespace: production
-                      # - key: password
-```
-
-**Use when:**
-- Production secrets
-- Database credentials
-- API keys
-- Any sensitive data
-
-**Advantages:**
-- ✅ Maximum security
-- ✅ Prevents accidental leaks from renaming
-- ✅ Prevents cross-namespace access
-
-**Limitations:**
-- ❌ Cannot rename the secret
-- ❌ Cannot move to different namespace
-- ❌ Must re-encrypt if name/namespace changes
-
-**Creating with Headlamp:**
-1. Click "Create Sealed Secret"
-2. Select **"strict"** scope (default)
-3. Fill in name, namespace, and secret data
-4. Click "Create"
-
-**Creating with kubeseal:**
-```bash
-kubectl create secret generic db-credentials \
-  --namespace production \
-  --from-literal=password=mysecret \
-  --dry-run=client -o yaml | \
-kubeseal --cert cert.pem --scope strict --format yaml
-```
-
-### Namespace-Wide Scope
-
-**Binding**: Namespace + Key
-
-The sealed secret can be unsealed if:
-- ✅ Same namespace
-- ✅ Same key name
-- ⚠️ Any secret name (can rename)
-
-**Example:**
-```yaml
-apiVersion: bitnami.com/v1alpha1
-kind: SealedSecret
-metadata:
-  name: app-config
-  namespace: staging
-spec:
-  encryptedData:
-    api-url: AgB...  # Can be unsealed as:
-                     # - name: app-config (or ANY name)
-                     # - namespace: staging (must match)
-                     # - key: api-url (must match)
-```
-
-**Use when:**
-- Shared configuration across multiple apps in a namespace
-- Secrets that might be renamed
-- Non-critical secrets
-
-**Advantages:**
-- ✅ Flexible naming
-- ✅ Can rename secret without re-encryption
-- ✅ Still namespace-isolated
-
-**Limitations:**
-- ❌ Less secure than strict
-- ❌ Cannot move to different namespace
-- ❌ Anyone in namespace can unseal by creating correctly-named secret
-
-**Creating with Headlamp:**
-1. Click "Create Sealed Secret"
-2. Select **"namespace-wide"** scope
-3. Fill in namespace and secret data
-4. Name can be changed later
-
-**Creating with kubeseal:**
-```bash
-kubectl create secret generic temp-name \
-  --namespace staging \
-  --from-literal=api-url=https://api.staging.example.com \
-  --dry-run=client -o yaml | \
-kubeseal --cert cert.pem --scope namespace-wide --format yaml
-```
-
-### Cluster-Wide Scope
-
-**Binding**: Key only
-
-The sealed secret can be unsealed if:
-- ⚠️ Any namespace
-- ⚠️ Any secret name
-- ✅ Same key name
-
-**Example:**
-```yaml
-apiVersion: bitnami.com/v1alpha1
-kind: SealedSecret
-metadata:
-  name: global-config
-  namespace: default
-spec:
-  encryptedData:
-    license-key: AgB...  # Can be unsealed as:
-                         # - name: ANY
-                         # - namespace: ANY
-                         # - key: license-key (must match)
-```
-
-**Use when:**
-- Truly global configuration
-- License keys used across all namespaces
-- Public URLs or non-sensitive config
-
-**Advantages:**
-- ✅ Maximum flexibility
-- ✅ Can move anywhere in cluster
-- ✅ Can rename freely
-
-**Limitations:**
-- ❌ Least secure
-- ❌ Anyone in cluster can unseal
-- ❌ Easy to accidentally expose
-
-**Creating with Headlamp:**
-1. Click "Create Sealed Secret"
-2. Select **"cluster-wide"** scope
-3. Fill in secret data
-4. Can deploy to any namespace
-
-**Creating with kubeseal:**
-```bash
-kubectl create secret generic temp \
-  --from-literal=license-key=ABC123 \
-  --dry-run=client -o yaml | \
-kubeseal --cert cert.pem --scope cluster-wide --format yaml
-```
-
-## Scope Comparison
-
-| Feature | Strict | Namespace-Wide | Cluster-Wide |
-|---------|--------|----------------|--------------|
-| **Security** | 🔒🔒🔒 High | 🔒🔒 Medium | 🔒 Low |
-| **Can rename** | ❌ No | ✅ Yes | ✅ Yes |
-| **Can move namespace** | ❌ No | ❌ No | ✅ Yes |
-| **Binding** | Name+NS+Key | NS+Key | Key only |
-| **Use case** | Production secrets | Shared namespace config | Global config |
-| **Recommended for** | Credentials, API keys | App config | Public URLs |
-
-## Decision Tree
-
-```
-┌─────────────────────────────────┐
-│ Is this a sensitive credential? │
-│ (password, API key, token, etc) │
-└─────────┬──────────────┬────────┘
-          │              │
-        YES             NO
-          │              │
-          v              v
-    ┌─────────┐    ┌──────────────────┐
-    │ strict  │    │ Could this value │
-    │ scope   │    │ be shared across │
-    └─────────┘    │ your cluster?    │
-                   └────┬────────┬────┘
-                        │        │
-                      YES       NO
-                        │        │
-                        v        v
-                   ┌──────────┐ ┌──────────────┐
-                   │cluster-  │ │namespace-    │
-                   │wide scope│ │wide scope    │
-                   └──────────┘ └──────────────┘
-```
-
-## Examples by Use Case
-
-### Database Credentials (Strict)
-
-```yaml
-apiVersion: bitnami.com/v1alpha1
-kind: SealedSecret
-metadata:
-  name: postgres-credentials
-  namespace: production
-spec:
-  encryptedData:
-    username: AgB...
-    password: AgB...
-    host: AgB...
-```
-
-**Why strict?** Credentials must not leak to other namespaces or be accessible via renaming.
-
-### Application Config (Namespace-Wide)
-
-```yaml
-apiVersion: bitnami.com/v1alpha1
-kind: SealedSecret
-metadata:
-  name: app-config
-  namespace: staging
-spec:
-  encryptedData:
-    api-url: AgB...
-    timeout: AgB...
-    log-level: AgB...
-```
-
-**Why namespace-wide?** Config is specific to staging but might be used by multiple apps (with different names).
-
-### License Key (Cluster-Wide)
-
-```yaml
-apiVersion: bitnami.com/v1alpha1
-kind: SealedSecret
-metadata:
-  name: company-license
-  namespace: default
-spec:
-  encryptedData:
-    license-key: AgB...
-```
-
-**Why cluster-wide?** The same license applies to all namespaces and environments.
-
-## Changing Scopes
-
-You **cannot** change a scope after encryption. To change scope:
-
-1. **Delete the old sealed secret**:
-   ```bash
-   kubectl delete sealedsecret old-secret -n production
-   ```
-
-2. **Re-encrypt with new scope**:
-   ```bash
-   kubectl create secret generic old-secret \
-     --namespace production \
-     --from-literal=password=value \
-     --dry-run=client -o yaml | \
-   kubeseal --cert cert.pem --scope namespace-wide --format yaml > new-sealed-secret.yaml
-   ```
-
-3. **Apply new sealed secret**:
-   ```bash
-   kubectl apply -f new-sealed-secret.yaml
-   ```
-
-## Security Best Practices
-
-### 1. Default to Strict
-
-Always use **strict scope** unless you have a specific reason not to:
-
-✅ **Good:**
-```bash
-# Explicit strict scope
-kubeseal --scope strict
-```
-
-❌ **Risky:**
-```bash
-# Using cluster-wide for credentials
-kubeseal --scope cluster-wide  # Don't do this for secrets!
-```
-
-### 2. Audit Your Scopes
-
-List all sealed secrets and their scopes:
+Download the controller certificate from **Sealing Keys**. The following Bash commands use synthetic data, create three local SealedSecret files and make no cluster changes.
 
 ```bash
-kubectl get sealedsecrets --all-namespaces -o json | \
-  jq -r '.items[] | "\(.metadata.namespace)/\(.metadata.name): \(.spec.template.type // "strict")"'
+set -euo pipefail
+for scope in strict namespace-wide cluster-wide; do
+  kubectl create secret generic "demo-$scope" --namespace demo \
+    --from-literal=token=example-only --dry-run=client -o yaml |
+    kubeseal --cert sealed-secrets-cert.pem --scope "$scope" -o yaml > "$scope.yaml"
+done
 ```
 
-### 3. Separate Sensitive from Non-Sensitive
-
-```bash
-# Sensitive → strict
-kubectl create secret generic db-creds --from-literal=password=... | \
-  kubeseal --scope strict
-
-# Non-sensitive → namespace-wide or cluster-wide
-kubectl create secret generic app-urls --from-literal=api=https://... | \
-  kubeseal --scope namespace-wide
-```
-
-### 4. Document Scope Choices
-
-Add annotations to explain why a scope was chosen:
+The controller reads the scope from **metadata.annotations** on the SealedSecret. Keep the annotations generated by kubeseal, including any under `spec.template.metadata`. A template annotation alone cannot set the sealing scope. For example, a namespace-wide resource has this metadata at the top level.
 
 ```yaml
-apiVersion: bitnami.com/v1alpha1
-kind: SealedSecret
 metadata:
-  name: db-credentials
-  namespace: production
+  name: demo-namespace-wide
+  namespace: demo
   annotations:
-    sealedsecrets.scope: "strict"
-    sealedsecrets.reason: "Database credentials must not be accessible outside production namespace"
-spec:
-  encryptedData:
-    password: AgB...
+    sealedsecrets.bitnami.com/namespace-wide: "true"
 ```
 
-## Common Mistakes
+## Audit scopes
 
-### ❌ Using Cluster-Wide for Everything
+The controller checks cluster-wide first if both annotations are present. Generate only the intended annotation. This read-only command reports the namespace, name and scope of each resource.
 
 ```bash
-# DON'T: Encrypting passwords with cluster-wide scope
-kubeseal --scope cluster-wide < secret-with-passwords.yaml
+kubectl get sealedsecrets.bitnami.com --all-namespaces -o json |
+  jq -r '.items[] | .metadata as $m | ($m.annotations // {}) as $a |
+    [$m.namespace, $m.name,
+     (if $a["sealedsecrets.bitnami.com/cluster-wide"] == "true" then "cluster-wide"
+      elif $a["sealedsecrets.bitnami.com/namespace-wide"] == "true" then "namespace-wide"
+      else "strict" end)] | @tsv'
 ```
 
-**Problem**: Anyone in any namespace can create a secret with the same key name and unseal it.
+## Change scope without deleting the live Secret
 
-**Solution**: Use strict scope for credentials.
+1. Use the original values from your trusted source. Seal **all** keys with the target name, namespace, scope and controller certificate. Changing just the annotation will break decryption.
+2. Preserve relevant labels, template fields, Secret type and ownership settings. Validate the complete candidate against the intended controller with `kubeseal --validate < candidate.yaml`.
+3. Update the existing manifest in Git or apply it in place if you manage the resource directly. Wait for the controller to observe the new generation and check **Synced**.
+4. For a different name or namespace, create the destination first, verify it and switch workloads before retiring the source. Deleting the old SealedSecret can garbage-collect its owned Secret.
 
-### ❌ Renaming Strict-Scoped Secrets
-
-```bash
-# Create strict-scoped secret
-kubectl apply -f db-secret.yaml  # name: db-credentials
-
-# Later, try to rename
-kubectl apply -f db-secret.yaml  # name: database-creds (DIFFERENT NAME)
-```
-
-**Problem**: Sealed secret won't unseal because name changed.
-
-**Solution**: Re-encrypt with new name or use namespace-wide scope.
-
-### ❌ Moving Secrets Between Namespaces
-
-```bash
-# Seal for production
-kubectl create secret generic app-secret --namespace production | kubeseal
-
-# Try to use in staging
-kubectl apply -f sealed-secret.yaml --namespace staging
-```
-
-**Problem**: Won't unseal (namespace mismatch with strict or namespace-wide scope).
-
-**Solution**: Re-encrypt for the target namespace or use cluster-wide (if appropriate).
-
-## Next Steps
-
-- **[RBAC Permissions](rbac-permissions.md)** - Control who can create/view sealed secrets
-
-## Resources
-
-- [Sealed Secrets Scopes Documentation](https://github.com/bitnami-labs/sealed-secrets#scopes)
+See [upstream scope semantics](https://github.com/bitnami-labs/sealed-secrets#scopes) and [the quick start](../getting-started/quick-start.md).

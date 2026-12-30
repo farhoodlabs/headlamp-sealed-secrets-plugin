@@ -1,18 +1,21 @@
+import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import { ActionButton, ResourceListView } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React from 'react';
+import { useMessages } from '../hooks/useMessages';
 import { formatScope, SealedSecret } from '../lib/SealedSecretCRD';
 import { CreateDialog } from './CreateDialog';
 import { RequireSealedSecrets } from './RequireSealedSecrets';
 import { SyncStatusLabel } from './SyncStatusLabel';
 
 function CreateSealedSecretButton() {
+  const t = useMessages();
   const [open, setOpen] = React.useState(false);
 
   return (
     <>
       <ActionButton
         color="primary"
-        description="Create Sealed Secret"
+        description={t('Create Sealed Secret')}
         icon="mdi:plus-circle"
         onClick={() => setOpen(true)}
       />
@@ -23,39 +26,43 @@ function CreateSealedSecretButton() {
 }
 
 export function SealedSecretList() {
-  return (
-    <RequireSealedSecrets>
-      <ResourceListView
-        id="sealed-secrets-list"
-        title="Sealed Secrets"
-        resourceClass={SealedSecret}
-        headerProps={{ titleSideActions: [<CreateSealedSecretButton key="create" />] }}
-        columns={[
-          'name',
-          'namespace',
-          'cluster',
-          {
-            id: 'keys',
-            label: 'Encrypted Keys',
-            gridTemplate: 'min-content',
-            getValue: item => item.encryptedKeys.length,
-          },
-          {
-            id: 'scope',
-            label: 'Scope',
-            filterVariant: 'multi-select',
-            getValue: item => formatScope(item.scope),
-          },
-          {
-            id: 'sync-status',
-            label: 'Sync Status',
-            filterVariant: 'multi-select',
-            getValue: item => item.syncStatus,
-            render: item => <SyncStatusLabel status={item.syncStatus} />,
-          },
-          'age',
-        ]}
-      />
-    </RequireSealedSecrets>
+  const t = useMessages();
+  const clusters = K8s.useSelectedClusters();
+  // ResourceListView handles individual cluster failures, including missing CRDs.
+  const list = (
+    <ResourceListView
+      id="sealed-secrets-list"
+      title="Sealed Secrets"
+      resourceClass={SealedSecret}
+      headerProps={{
+        titleSideActions: [<CreateSealedSecretButton key={JSON.stringify(clusters)} />],
+      }}
+      columns={[
+        'name',
+        'namespace',
+        'cluster',
+        {
+          id: 'keys',
+          label: t('Encrypted Keys'),
+          gridTemplate: 'min-content',
+          getValue: item => item.encryptedKeys.length,
+        },
+        {
+          id: 'scope',
+          label: t('Scope'),
+          filterVariant: 'multi-select',
+          getValue: item => t(formatScope(item.scope)),
+        },
+        {
+          id: 'sync-status',
+          label: t('Sync Status'),
+          filterVariant: 'multi-select',
+          getValue: item => item.syncStatus,
+          render: item => <SyncStatusLabel status={item.syncStatus} />,
+        },
+        'age',
+      ]}
+    />
   );
+  return clusters.length > 1 ? list : <RequireSealedSecrets>{list}</RequireSealedSecrets>;
 }

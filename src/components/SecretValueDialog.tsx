@@ -12,8 +12,10 @@ import {
 } from '@mui/material';
 import { useSnackbar } from 'notistack';
 import React from 'react';
+import { useMessages } from '../hooks/useMessages';
 import { decodeSecretValue } from '../lib/base64';
 import { errorMessage } from '../lib/errors';
+import { association } from '../lib/ownership';
 import { SealedSecret } from '../lib/SealedSecretCRD';
 
 const AUTO_CLOSE_SECONDS = 30;
@@ -40,13 +42,14 @@ async function clearClipboard(value: string) {
 }
 
 function SecretValueField({ secretKey, text }: { secretKey: string; text: string }) {
+  const t = useMessages();
   const [visible, setVisible] = React.useState(false);
   const { enqueueSnackbar } = useSnackbar();
 
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(text);
-      enqueueSnackbar('Copied to clipboard', { variant: 'success' });
+      enqueueSnackbar(t('Copied to clipboard'), { variant: 'success' });
       setTimeout(() => clearClipboard(text), CLIPBOARD_CLEAR_MS);
     } catch (error) {
       enqueueSnackbar(`Failed to copy: ${errorMessage(error)}`, { variant: 'error' });
@@ -61,17 +64,17 @@ function SecretValueField({ secretKey, text }: { secretKey: string; text: string
       // A textarea cannot hide its text (type="password" has no effect on it), so the value
       // is not in the page at all until the user asks for it.
       value={visible ? text : MASK}
-      inputProps={{ readOnly: true, 'aria-label': `Value of ${secretKey}` }}
+      inputProps={{ readOnly: true, 'aria-label': t('Value of {{key}}', { key: secretKey }) }}
       InputProps={{
         endAdornment: (
           <Box sx={{ display: 'flex' }}>
             <IconButton
               onClick={() => setVisible(!visible)}
-              aria-label={visible ? 'Hide value' : 'Show value'}
+              aria-label={t(visible ? 'Hide value' : 'Show value')}
             >
               <Icon icon={visible ? 'mdi:eye-off' : 'mdi:eye'} />
             </IconButton>
-            <IconButton onClick={handleCopy} aria-label="Copy value">
+            <IconButton onClick={handleCopy} aria-label={t('Copy value')}>
               <Icon icon="mdi:content-copy" />
             </IconButton>
           </Box>
@@ -93,6 +96,7 @@ interface SecretValueDialogProps {
  * Only the controller can decrypt a SealedSecret, so this needs permission to read the Secret.
  */
 export function SecretValueDialog({ sealedSecret, secretKey, onClose }: SecretValueDialogProps) {
+  const t = useMessages();
   const [secret, error] = K8s.ResourceClasses.Secret.useGet(
     sealedSecret.getName(),
     sealedSecret.getNamespace(),
@@ -115,9 +119,18 @@ export function SecretValueDialog({ sealedSecret, secretKey, onClose }: SecretVa
         ? 'The Secret does not exist. The controller has not created it yet, or failed to.'
         : `Failed to read the Secret: ${error.message}`;
     }
-    if (!secret) return <Loader title="Loading Secret" />;
+    if (!secret) return <Loader title={t('Loading Secret')} />;
 
-    const encoded = secret.data?.[secretKey];
+    if (
+      secret.cluster !== sealedSecret.cluster ||
+      association(sealedSecret, secret.metadata) !== 'owned'
+    ) {
+      return 'The Secret owner changed or could not be verified.';
+    }
+    const encoded =
+      secret.data && Object.prototype.hasOwnProperty.call(secret.data, secretKey)
+        ? secret.data[secretKey]
+        : undefined;
     if (encoded === undefined) return `The Secret has no key "${secretKey}".`;
 
     const value = decodeSecretValue(encoded);
@@ -137,7 +150,7 @@ export function SecretValueDialog({ sealedSecret, secretKey, onClose }: SecretVa
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Close</Button>
+        <Button onClick={onClose}>{t('Close')}</Button>
       </DialogActions>
     </Dialog>
   );

@@ -23,11 +23,11 @@ Each ADR follows this structure:
 |-----|-------|--------|------|
 | [001](001-result-types.md) | Result Types for Error Handling | Accepted | 2026-02-11 |
 | [002](002-branded-types.md) | Branded Types for Type Safety | Superseded by 008 | 2026-02-11 |
-| [003](003-client-side-crypto.md) | Client-Side Encryption | Accepted | 2026-02-11 |
+| [003](003-client-side-crypto.md) | Client-Side Encryption | Accepted, examples obsolete | 2026-02-11 |
 | [004](004-rbac-integration.md) | RBAC-Aware UI | Superseded by 008 | 2026-02-11 |
 | [005](005-react-hooks-extraction.md) | Custom React Hooks | Superseded by 008 | 2026-02-12 |
 | [006](006-dual-error-boundaries.md) | Error Boundary with Dual Variants | Superseded by 008 | 2026-03-05 |
-| [007](007-hooks-vs-context.md) | Custom Hooks Architecture vs Data Context | Accepted | 2026-03-05 |
+| [007](007-hooks-vs-context.md) | Custom Hooks Architecture vs Data Context | Accepted, examples obsolete | 2026-03-05 |
 | [008](008-headlamp-building-blocks.md) | Build on Headlamp's Own Components | Accepted | 2026-12-30 |
 
 ## Creating New ADRs

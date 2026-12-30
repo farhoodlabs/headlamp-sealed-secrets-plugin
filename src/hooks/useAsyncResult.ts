@@ -11,13 +11,23 @@ import { AsyncResult } from '../types';
  *   Both are undefined until the first run has finished.
  */
 export function useAsyncResult<T>(operation: () => AsyncResult<T>, trigger?: unknown) {
-  const [state, setState] = React.useState<{ value?: T; error?: string }>({});
+  const [state, setState] = React.useState<{
+    operation: typeof operation;
+    trigger: unknown;
+    value?: T;
+    error?: string;
+  }>();
   const [run, setRun] = React.useState(0);
 
   React.useEffect(() => {
     let cancelled = false;
     operation().then(result => {
-      if (!cancelled) setState(result.ok ? { value: result.value } : { error: result.error });
+      if (!cancelled)
+        setState({
+          operation,
+          trigger,
+          ...(result.ok ? { value: result.value } : { error: result.error }),
+        });
     });
     return () => {
       cancelled = true;
@@ -25,5 +35,8 @@ export function useAsyncResult<T>(operation: () => AsyncResult<T>, trigger?: unk
   }, [operation, trigger, run]);
 
   const reload = React.useCallback(() => setRun(previous => previous + 1), []);
-  return { ...state, reload };
+  // A target change must hide old data during render, before the next effect runs.
+  const current =
+    state?.operation === operation && Object.is(state.trigger, trigger) ? state : undefined;
+  return { value: current?.value, error: current?.error, reload };
 }

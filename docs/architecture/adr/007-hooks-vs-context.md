@@ -1,6 +1,8 @@
 # ADR 007: Custom Hooks Architecture vs Data Context
 
-**Status**: Accepted
+**Status**: Accepted (design rationale only)
+
+> Historical example. The hooks and health API below have changed. See [Headlamp integration](008-headlamp-building-blocks.md), [the current hooks](../../../src/hooks) and [controller requests](../../../src/lib/controller.ts).
 
 **Date**: 2026-03-05
 

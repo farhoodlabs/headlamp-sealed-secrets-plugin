@@ -59,10 +59,14 @@ export class SealedSecret extends KubeObject<SealedSecretInterface> {
   }
 
   get syncCondition() {
+    const observed = this.status?.observedGeneration;
+    const generation = this.metadata.generation;
+    if (observed !== undefined && generation !== undefined && observed < generation)
+      return undefined;
     return this.status?.conditions?.find(condition => condition.type === 'Synced');
   }
 
-  /** 'Pending' until the controller has reported on the SealedSecret for the first time. */
+  /** 'Pending' while waiting for the controller to observe this generation. */
   get syncStatus(): SyncStatus {
     switch (this.syncCondition?.status) {
       case 'True':

@@ -69,7 +69,7 @@ Also ensure:
 ## Releasing
 
 1. Move the entries under "Unreleased" in `CHANGELOG.md` to the new version, and describe it under `changes` in `artifacthub-pkg.yml`.
-2. Run the **Release** workflow with the version. It builds and publishes the release, and prepares a branch with the new version, archive URL and checksum.
+2. Run the **Release** workflow with the version. It builds a candidate branch with the new version, archive URL and checksum. Only after CI, smoke tests, dependency audit and topology checks pass for that commit does it publish the tag and archive.
 3. Open the PR that the summary of the workflow run links to, and merge it. ArtifactHub picks the version up from `main` within the hour.
 
 ## License

@@ -13,14 +13,56 @@ const ROTATE =
 const sealedSecret = {
   apiVersion: 'bitnami.com/v1alpha1',
   kind: 'SealedSecret',
-  metadata: { name: 'db', namespace: 'team-a', uid: 'uid-1', resourceVersion: '7' },
+  metadata: {
+    name: 'db',
+    namespace: 'team-a',
+    uid: 'uid-1',
+    creationTimestamp: '2025-01-01T00:00:00Z',
+    resourceVersion: '7',
+  },
   spec: { encryptedData: { password: 'AgOld' }, template: { type: 'Opaque' } },
   status: { conditions: [{ type: 'Synced', status: 'True' }] },
 };
-const metadata = { name: 'db', namespace: 'team-a', ownerReferences: [{ uid: 'uid-1' }] };
+const metadata = {
+  name: 'db',
+  namespace: 'team-a',
+  ownerReferences: [
+    {
+      uid: 'uid-1',
+      name: 'db',
+      controller: true,
+      kind: 'SealedSecret',
+      apiVersion: 'bitnami.com/v1alpha1',
+    },
+  ],
+};
 
 const cluster = {
   '/apis/bitnami.com/v1alpha1': {},
+  '/api/v1/namespaces/team-a/events': {
+    kind: 'EventList',
+    items: [
+      {
+        apiVersion: 'v1',
+        kind: 'Event',
+        metadata: {
+          name: 'db.event',
+          uid: 'event-1',
+          namespace: 'team-a',
+          creationTimestamp: '2025-01-01T00:00:00Z',
+        },
+        type: 'Normal',
+        reason: 'Unsealed',
+        message: 'Fixture reconciled',
+        count: 1,
+        firstTimestamp: '2025-01-01T00:00:00Z',
+        lastTimestamp: '2025-01-01T00:00:00Z',
+        involvedObject: { ...sealedSecret.metadata, kind: 'SealedSecret' },
+        source: { component: 'controller' },
+      },
+    ],
+    metadata: { resourceVersion: '1' },
+  },
   [SEALED_SECRET]: sealedSecret,
   [SECRET]: ({ accept }: FakeRequest) =>
     accept?.includes('as=PartialObjectMetadata')
@@ -47,6 +89,7 @@ describe('SealedSecretDetail', () => {
     fakeCluster(cluster);
     renderDetail();
     expect(await screen.findByText('SealedSecret: db')).toBeInTheDocument();
+    expect((await screen.findAllByText(/Fixture reconciled/)).length).toBeGreaterThan(0);
     expect(screen.getByText('Strict')).toBeInTheDocument();
     expect(screen.getByText('Synced')).toBeInTheDocument();
     expect(await screen.findByText('Exists')).toBeInTheDocument();
@@ -74,16 +117,63 @@ describe('SealedSecretDetail', () => {
   });
 
   it('warns if the Secret belongs to something else', async () => {
-    fakeCluster({ ...cluster, [SECRET]: { metadata: { ...metadata, ownerReferences: [] } } });
+    fakeCluster({
+      ...cluster,
+      [SECRET]: {
+        metadata: {
+          ...metadata,
+          ownerReferences: [{ ...metadata.ownerReferences[0], uid: 'different' }],
+        },
+      },
+    });
     renderDetail();
     expect(await screen.findByText(/not managed by this SealedSecret/)).toBeInTheDocument();
   });
 
+  it.each([
+    ['patch', { 'sealedsecrets.bitnami.com/patch': 'true' }, /Independent Secret/],
+    ['unknown', {}, /Owner could not be verified/],
+  ] as const)('withholds actions for %s targets', async (_, annotations, message) => {
+    fakeCluster({
+      ...cluster,
+      [SECRET]: { metadata: { ...metadata, ownerReferences: [], annotations } },
+    });
+    renderDetail();
+    await screen.findByText(message);
+    expect(screen.queryByRole('button', { name: /Show value/ })).toBeNull();
+  });
+  it('uses the exact metadata GET for a named Secret grant', async () => {
+    const requests = fakeCluster({
+      ...cluster,
+      'POST /apis/authorization.k8s.io/v1/selfsubjectaccessreviews': { status: { allowed: false } },
+    });
+    renderDetail();
+    await screen.findByRole('button', { name: 'Show value of password' });
+    expect(
+      requests.some(q => q.path === SECRET && q.accept?.includes('PartialObjectMetadata'))
+    ).toBe(true);
+  });
+  it('hides stale conditions and messages until the controller observes the generation', async () => {
+    fakeCluster({
+      ...cluster,
+      [SEALED_SECRET]: {
+        ...sealedSecret,
+        metadata: { ...sealedSecret.metadata, generation: 4 },
+        status: {
+          observedGeneration: 3,
+          conditions: [{ type: 'Synced', status: 'True', message: 'old message' }],
+        },
+      },
+    });
+    renderDetail();
+    await screen.findByText('Pending');
+    expect(screen.queryByText('old message')).toBeNull();
+  });
   it('saves the re-encrypted data', async () => {
     const requests = fakeCluster({
       ...cluster,
       [SERVICE]: { spec: { ports: [{ port: 8080 }] } },
-      [ROTATE]: { spec: { encryptedData: { password: 'AgNew' } } },
+      [ROTATE]: { ...sealedSecret, spec: { encryptedData: { password: 'AgNew' } } },
       [`PUT ${SEALED_SECRET}`]: ({ body }: FakeRequest) => body,
     });
     renderDetail();
@@ -97,6 +187,33 @@ describe('SealedSecretDetail', () => {
       metadata: { resourceVersion: '7' },
       spec: { encryptedData: { password: 'AgNew' }, template: { type: 'Opaque' } },
     });
+  });
+
+  it.each([
+    {},
+    { other: 'extra' },
+    { password: '' },
+    { password: 123, username: 'ok' },
+    { password: ' ', username: 'ok' },
+    { password: 'new', username: 'ok', extra: 'extra' },
+    { password: 'new', extra: 'extra' },
+    { password: 'new' },
+  ])('rejects invalid rotation response %j without writing', async encryptedData => {
+    const original = {
+      ...sealedSecret,
+      spec: { encryptedData: { password: 'old', username: 'old' } },
+    };
+    const requests = fakeCluster({
+      ...cluster,
+      [SEALED_SECRET]: original,
+      [SERVICE]: { spec: { ports: [{ port: 8080 }] } },
+      [ROTATE]: { ...original, spec: { encryptedData } },
+    });
+    renderDetail();
+    await userEvent.click(await screen.findByRole('button', { name: /^Re-encrypt/ }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByText('Re-encrypt'));
+    await screen.findByText(/Failed to re-encrypt db/);
+    expect(requests.some(request => request.method === 'PUT')).toBe(false);
   });
 
   it('does not claim success if the controller refuses to re-encrypt', async () => {

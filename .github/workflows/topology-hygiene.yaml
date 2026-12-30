@@ -1,11 +1,28 @@
 name: Topology Hygiene
 
+# Keeps cluster-internal service DNS names out of this public repository (PRI-1938).
+# Required status check on main: keep the job name in step with the branch protection.
 on:
   push:
-    branches: [dev, uat, main]
+    branches: [main]
   pull_request:
-    branches: [dev, uat, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   topology-hygiene:
-    uses: privilegedescalation/.github/.github/workflows/topology-hygiene.yaml@main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Scan for cluster-internal service names
+        run: |
+          # Full names (*.svc.cluster.local) and the short form <service>.<namespace>.svc
+          PATTERN='\.svc\.cluster\.local|[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.svc\b'
+          if git grep -nIiE "$PATTERN" -- . ':(exclude).github/workflows/topology-hygiene.yaml'; then
+            echo "::error::Cluster-internal service names found, see above. Use a placeholder, or inject the value at runtime."
+            exit 1
+          fi
+          echo "No cluster-internal service names found."

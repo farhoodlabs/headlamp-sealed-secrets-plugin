@@ -1,5 +1,6 @@
 import { matchPath } from 'react-router-dom';
-import { beforeAll, vi } from 'vitest';
+import { vi } from 'vitest';
+import { name as packageName } from '../package.json';
 
 const { registerRoute, registerSidebarEntry, registerPluginSettings } = vi.hoisted(() => ({
   registerRoute: vi.fn(),
@@ -14,6 +15,9 @@ vi.mock('@kinvolk/headlamp-plugin/lib', async importOriginal => ({
   registerPluginSettings,
 }));
 
+// Loading all of Headlamp takes a while, as an import it does not count as test time.
+await import('./index');
+
 interface TestRoute {
   path: string;
   name: string;
@@ -22,10 +26,6 @@ interface TestRoute {
 }
 
 describe('plugin registration', () => {
-  beforeAll(async () => {
-    await import('./index');
-  });
-
   const routes = (): TestRoute[] => registerRoute.mock.calls.map(([route]) => route);
 
   it.each([
@@ -46,8 +46,7 @@ describe('plugin registration', () => {
     routes().forEach(route => expect(entries).toContain(route.sidebar));
   });
 
-  it('registers the settings under the name of the package', async () => {
-    const { name } = await import('../package.json');
-    expect(registerPluginSettings).toHaveBeenCalledWith(name, expect.anything(), true);
+  it('registers the settings under the name of the package', () => {
+    expect(registerPluginSettings).toHaveBeenCalledWith(packageName, expect.anything(), true);
   });
 });

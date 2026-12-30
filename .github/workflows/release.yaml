@@ -73,5 +73,7 @@ jobs:
         run: |
           gh pr create --head "release/v$VERSION" --base main --title "release: v$VERSION" \
             --body "Version, archive URL and checksum for v$VERSION. ArtifactHub lists the release once this is merged."
-          # PRs opened with GITHUB_TOKEN do not start workflows, so start CI on the branch.
+          # PRs opened with GITHUB_TOKEN do not start workflows, so start them on the branch.
+          # topology-hygiene is a required check.
           gh workflow run ci.yaml --ref "release/v$VERSION"
+          gh workflow run topology-hygiene.yaml --ref "release/v$VERSION"

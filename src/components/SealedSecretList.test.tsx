@@ -13,7 +13,7 @@ vi.mock('react-router-dom', () => ({
 
 // Mock headlamp
 vi.mock('@kinvolk/headlamp-plugin/lib/CommonComponents', () => ({
-  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
+  Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
   SectionBox: ({ title, children }: { title: string; children: React.ReactNode }) => (
     <div data-testid="section-box">
       <h2>{title}</h2>

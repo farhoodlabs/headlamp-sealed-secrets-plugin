@@ -76,6 +76,12 @@ Also ensure:
 
 Run `pnpm storybook` for a local component preview or `pnpm storybook-build` for a static build. The SDK provides a legacy Webpack preset. This project uses the Vite builder to avoid the unpatched minifier in that Webpack dependency tree. The package overrides also update the SDK's archive, parser, test and translation tools. Reassess them with each SDK upgrade. CI checks the frozen lockfile, audits shipped and development packages separately and builds the preview.
 
+## Dependency maintenance
+
+Renovate uses the default branch, groups compatible npm and GitHub Actions updates, pins action digests and refreshes the pnpm lockfile on Saturday. The regular schedule is weekends in UTC. GitHub vulnerability alerts can run outside that schedule. The oldest Headlamp smoke test is a compatibility floor. Update it deliberately alongside the plugin compatibility declaration. Renovate tracks the newer smoke version, controller, audit and validator CLI versions.
+
+Run `npm exec --yes --package=renovate@45.60.2 -- renovate-config-validator --strict --no-global renovate.json` with a current Node 26 release to check the configuration. Use `renovate --platform=local --dry-run=extract` to inspect dependency discovery without opening PRs.
+
 ## License
 
 By contributing, you agree that your contributions will be licensed under the Apache-2.0 License.

@@ -1,15 +1,8 @@
 /**
  * Headlamp Sealed Secrets Plugin
  *
- * A comprehensive plugin for managing Bitnami Sealed Secrets in Kubernetes.
- * Provides UI for viewing, creating, and managing encrypted secrets.
- *
- * Features:
- * - List and detail views for SealedSecrets
- * - Client-side encryption using controller's public key
- * - Sealing keys management
- * - Secret decryption (via K8s Secret access)
- * - Integration with Headlamp's Secret detail view
+ * Lists, creates and re-encrypts Bitnami Sealed Secrets. Values are encrypted in the
+ * browser with the public certificate of the controller.
  *
  * @see https://github.com/bitnami-labs/sealed-secrets
  */
@@ -21,17 +14,14 @@ import {
   registerSidebarEntry,
 } from '@kinvolk/headlamp-plugin/lib';
 import React from 'react';
-import { ApiErrorBoundary, GenericErrorBoundary } from './components/ErrorBoundary';
+import { SealedSecretDetail } from './components/SealedSecretDetail';
 import { SealedSecretList } from './components/SealedSecretList';
 import { SealingKeysView } from './components/SealingKeysView';
 import { SecretDetailsSection } from './components/SecretDetailsSection';
 import { SettingsPage } from './components/SettingsPage';
+import { PLUGIN_NAME } from './lib/config';
+import { DETAILS_ROUTE, LIST_ROUTE } from './lib/SealedSecretCRD';
 
-/**
- * Register sidebar navigation
- */
-
-// Main "Sealed Secrets" entry
 registerSidebarEntry({
   parent: null,
   name: 'sealed-secrets',
@@ -40,7 +30,6 @@ registerSidebarEntry({
   url: '/sealedsecrets',
 });
 
-// "All Sealed Secrets" child entry
 registerSidebarEntry({
   parent: 'sealed-secrets',
   name: 'sealed-secrets-list',
@@ -48,7 +37,6 @@ registerSidebarEntry({
   url: '/sealedsecrets',
 });
 
-// "Sealing Keys" child entry
 registerSidebarEntry({
   parent: 'sealed-secrets',
   name: 'sealing-keys',
@@ -56,59 +44,32 @@ registerSidebarEntry({
   url: '/sealedsecrets/keys',
 });
 
-/**
- * Register routes
- *
- * Order matters: the exact /sealedsecrets/keys route must be registered before
- * the parameterized /sealedsecrets/:namespace?/:name? route. React Router's
- * Switch renders the first match, and the optional-param route would otherwise
- * swallow "keys" as a namespace value, preventing SealingKeysView from rendering.
- */
+// The three paths differ in their number of segments or are exact, so none of them can
+// match a URL of another one, whatever order Headlamp evaluates them in.
+registerRoute({
+  path: '/sealedsecrets',
+  name: LIST_ROUTE,
+  sidebar: 'sealed-secrets-list',
+  exact: true,
+  component: () => <SealedSecretList />,
+});
 
-// Sealing keys view — must be registered before the parameterized list route
 registerRoute({
   path: '/sealedsecrets/keys',
+  name: 'sealingkeys',
   sidebar: 'sealing-keys',
-  component: () => (
-    <ApiErrorBoundary>
-      <SealingKeysView />
-    </ApiErrorBoundary>
-  ),
   exact: true,
+  component: () => <SealingKeysView />,
 });
 
-// List view with optional detail drawer
 registerRoute({
-  path: '/sealedsecrets/:namespace?/:name?',
+  path: '/sealedsecrets/:namespace/:name',
+  name: DETAILS_ROUTE,
   sidebar: 'sealed-secrets-list',
-  component: () => (
-    <ApiErrorBoundary>
-      <SealedSecretList />
-    </ApiErrorBoundary>
-  ),
   exact: true,
-  name: 'sealedsecret',
+  component: () => <SealedSecretDetail />,
 });
 
-/**
- * Register integration with Secret detail view
- *
- * Adds a "Sealed Secret" section to Secrets that are owned by SealedSecrets
- */
-registerDetailsViewSection(({ resource }) => {
-  if (resource?.kind === 'Secret') {
-    return (
-      <GenericErrorBoundary>
-        <SecretDetailsSection resource={resource} />
-      </GenericErrorBoundary>
-    );
-  }
-  return null;
-});
+registerDetailsViewSection(({ resource }) => <SecretDetailsSection resource={resource} />);
 
-/**
- * Register plugin settings
- *
- * Settings will appear in Settings → Plugins → sealed-secrets
- */
-registerPluginSettings('sealed-secrets', SettingsPage, true);
+registerPluginSettings(PLUGIN_NAME, SettingsPage, true);

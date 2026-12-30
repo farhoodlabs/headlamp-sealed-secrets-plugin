@@ -1,133 +1,52 @@
-/**
- * Unit tests for plugin entry point
- *
- * Verifies that all registration functions are called at module load
- */
+import { matchPath } from 'react-router-dom';
+import { vi } from 'vitest';
+import { name as packageName } from '../package.json';
 
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-
-// Mock registration functions
-const mockRegisterRoute = vi.fn();
-const mockRegisterSidebarEntry = vi.fn();
-const mockRegisterDetailsViewSection = vi.fn();
-const mockRegisterPluginSettings = vi.fn();
-
-vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
-  registerRoute: mockRegisterRoute,
-  registerSidebarEntry: mockRegisterSidebarEntry,
-  registerDetailsViewSection: mockRegisterDetailsViewSection,
-  registerPluginSettings: mockRegisterPluginSettings,
+const { registerRoute, registerSidebarEntry, registerPluginSettings } = vi.hoisted(() => ({
+  registerRoute: vi.fn(),
+  registerSidebarEntry: vi.fn(),
+  registerPluginSettings: vi.fn(),
 }));
 
-// Mock all component imports to avoid deep dependency resolution
-vi.mock('./components/ErrorBoundary', () => ({
-  ApiErrorBoundary: ({ children }: { children: React.ReactNode }) => children,
-  GenericErrorBoundary: ({ children }: { children: React.ReactNode }) => children,
+vi.mock('@kinvolk/headlamp-plugin/lib', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  registerRoute,
+  registerSidebarEntry,
+  registerPluginSettings,
 }));
 
-vi.mock('./components/SealedSecretList', () => ({
-  SealedSecretList: () => null,
-}));
+// Loading all of Headlamp takes a while, as an import it does not count as test time.
+await import('./index');
 
-vi.mock('./components/SealingKeysView', () => ({
-  SealingKeysView: () => null,
-}));
+interface TestRoute {
+  path: string;
+  name: string;
+  sidebar: string;
+  exact: boolean;
+}
 
-vi.mock('./components/SecretDetailsSection', () => ({
-  SecretDetailsSection: () => null,
-}));
+describe('plugin registration', () => {
+  const routes = (): TestRoute[] => registerRoute.mock.calls.map(([route]) => route);
 
-vi.mock('./components/SettingsPage', () => ({
-  SettingsPage: () => null,
-}));
-
-import React from 'react';
-
-describe('Plugin Entry Point', () => {
-  beforeAll(async () => {
-    // Import the module to trigger side effects (registrations)
-    // @ts-expect-error - dynamic import not supported by base tsconfig module setting
-    await import('./index');
+  it.each([
+    ['/sealedsecrets', 'sealedsecrets'],
+    ['/sealedsecrets/keys', 'sealingkeys'],
+    ['/sealedsecrets/team-a/db', 'sealedsecret'],
+    ['/sealedsecrets/keys/db', 'sealedsecret'],
+  ])('%s is matched by exactly one route, whatever the order', (url, name) => {
+    expect(
+      routes()
+        .filter(route => matchPath(url, route))
+        .map(route => route.name)
+    ).toEqual([name]);
   });
 
-  it('should register sidebar entries', () => {
-    // Main entry + 2 children = 3 sidebar entries
-    expect(mockRegisterSidebarEntry).toHaveBeenCalledTimes(3);
-
-    // Main "Sealed Secrets" entry
-    expect(mockRegisterSidebarEntry).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: 'sealed-secrets',
-        label: 'Sealed Secrets',
-        url: '/sealedsecrets',
-        parent: null,
-      })
-    );
-
-    // "All Sealed Secrets" child
-    expect(mockRegisterSidebarEntry).toHaveBeenCalledWith(
-      expect.objectContaining({
-        parent: 'sealed-secrets',
-        name: 'sealed-secrets-list',
-      })
-    );
-
-    // "Sealing Keys" child
-    expect(mockRegisterSidebarEntry).toHaveBeenCalledWith(
-      expect.objectContaining({
-        parent: 'sealed-secrets',
-        name: 'sealing-keys',
-      })
-    );
+  it('has a sidebar entry for every route', () => {
+    const entries = registerSidebarEntry.mock.calls.map(([entry]) => entry.name);
+    routes().forEach(route => expect(entries).toContain(route.sidebar));
   });
 
-  it('should register routes', () => {
-    // List route + Keys route = 2
-    expect(mockRegisterRoute).toHaveBeenCalledTimes(2);
-
-    // List/detail view route
-    expect(mockRegisterRoute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        path: '/sealedsecrets/:namespace?/:name?',
-        name: 'sealedsecret',
-      })
-    );
-
-    // Keys route
-    expect(mockRegisterRoute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        path: '/sealedsecrets/keys',
-      })
-    );
-  });
-
-  it('should register /sealedsecrets/keys before the parameterized list route', () => {
-    // React Router Switch renders the first match. The parameterized route
-    // /sealedsecrets/:namespace?/:name? would swallow "keys" as a namespace
-    // value if registered first, preventing SealingKeysView from rendering.
-    const calls = mockRegisterRoute.mock.calls;
-    const keysIndex = calls.findIndex(
-      ([arg]: [{ path: string }]) => arg.path === '/sealedsecrets/keys'
-    );
-    const listIndex = calls.findIndex(
-      ([arg]: [{ path: string }]) => arg.path === '/sealedsecrets/:namespace?/:name?'
-    );
-    expect(keysIndex).toBeGreaterThanOrEqual(0);
-    expect(listIndex).toBeGreaterThanOrEqual(0);
-    expect(keysIndex).toBeLessThan(listIndex);
-  });
-
-  it('should register details view section for Secret resources', () => {
-    expect(mockRegisterDetailsViewSection).toHaveBeenCalledTimes(1);
-    expect(mockRegisterDetailsViewSection).toHaveBeenCalledWith(expect.any(Function));
-  });
-
-  it('should register plugin settings', () => {
-    expect(mockRegisterPluginSettings).toHaveBeenCalledTimes(1);
-    expect(mockRegisterPluginSettings).toHaveBeenCalledWith(
-      'sealed-secrets',
-      expect.any(Function),
-      true
-    );
+  it('registers the settings under the name of the package', () => {
+    expect(registerPluginSettings).toHaveBeenCalledWith(packageName, expect.anything(), true);
   });
 });

@@ -1,0 +1,89 @@
+/**
+ * Turns the input of the create dialog into a SealedSecret manifest
+ */
+
+import {
+  ControllerCertificate,
+  Err,
+  Ok,
+  Result,
+  SealedSecretManifest,
+  SealedSecretScope,
+} from '../types';
+import { encryptData } from './crypto';
+import {
+  CLUSTER_WIDE_ANNOTATION,
+  NAMESPACE_WIDE_ANNOTATION,
+  SEALED_SECRET_API_VERSION,
+} from './SealedSecretCRD';
+import { validateTypeKeys } from './secretTypes';
+import { validateNamespace, validateSecretKey, validateSecretName } from './validators';
+
+export interface SecretInput {
+  name: string;
+  namespace: string;
+  scope: SealedSecretScope;
+  type: string;
+  entries: { key: string; value: Uint8Array }[];
+}
+
+/** Limit of the API server for the data of a Secret. */
+const MAX_SECRET_BYTES = 1024 * 1024;
+
+const SCOPE_ANNOTATIONS: Record<SealedSecretScope, Record<string, string> | undefined> = {
+  strict: undefined,
+  'namespace-wide': { [NAMESPACE_WIDE_ANNOTATION]: 'true' },
+  'cluster-wide': { [CLUSTER_WIDE_ANNOTATION]: 'true' },
+};
+
+/** @returns an error message, or undefined if the input can be sealed */
+export function validateSecretInput({
+  name,
+  namespace,
+  type,
+  entries,
+}: SecretInput): string | undefined {
+  const keys = entries.map(entry => entry.key);
+  const duplicate = keys.find((key, index) => keys.indexOf(key) !== index);
+  const empty = entries.find(entry => entry.value.length === 0);
+  const size = entries.reduce((sum, entry) => sum + entry.value.length, 0);
+
+  return (
+    validateSecretName(name) ??
+    validateNamespace(namespace) ??
+    (entries.length === 0 ? 'At least one key is required' : undefined) ??
+    keys.map(validateSecretKey).find(error => error) ??
+    (duplicate !== undefined ? `Key "${duplicate}" is used more than once` : undefined) ??
+    validateTypeKeys(type, keys) ??
+    (empty ? `The value of "${empty.key}" is empty` : undefined) ??
+    (size > MAX_SECRET_BYTES ? 'The values must not be larger than 1 MiB in total' : undefined)
+  );
+}
+
+/** Encrypt the input with the given certificate. Nothing leaves the browser here. */
+export function sealSecret(
+  input: SecretInput,
+  certificate: ControllerCertificate
+): Result<SealedSecretManifest> {
+  const invalid = validateSecretInput(input);
+  if (invalid) return Err(invalid);
+  // kubeseal refuses this as well: the controller has most likely lost its key renewal.
+  if (certificate.info.isExpired) return Err('The certificate of the controller has expired');
+
+  const { name, namespace, scope, type, entries } = input;
+  const encryptedData = encryptData(
+    certificate.pem,
+    Object.fromEntries(entries.map(({ key, value }) => [key, value])),
+    { name, namespace, scope }
+  );
+  if (!encryptedData.ok) return encryptedData;
+
+  const annotations = SCOPE_ANNOTATIONS[scope];
+  const metadata = { name, namespace, ...(annotations && { annotations }) };
+  return Ok({
+    apiVersion: SEALED_SECRET_API_VERSION,
+    kind: 'SealedSecret',
+    metadata,
+    spec: { encryptedData: encryptedData.value, template: { metadata, type } },
+  });
+}

@@ -1,4 +1,6 @@
 import '@testing-library/jest-dom';
+// Headlamp's request functions look for kubeconfigs in IndexedDB, which jsdom does not have.
+import 'fake-indexeddb/auto';
 
 // Node ships its own `localStorage` global that shadows jsdom's Web Storage
 // implementation. Depending on the Node version it is an object without the

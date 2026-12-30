@@ -1,91 +1,65 @@
-/**
- * Secret Details Section
- *
- * Additional section shown in the Secret detail view if the Secret
- * is owned by a SealedSecret
- */
-
-import { Link } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
-import {
-  NameValueTable,
-  SectionBox,
-  StatusLabel,
-} from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import { K8s } from '@kinvolk/headlamp-plugin/lib';
+import { Link, NameValueTable, SectionBox } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React from 'react';
-import { SealedSecret } from '../lib/SealedSecretCRD';
+import { DETAILS_ROUTE, formatScope, SealedSecret } from '../lib/SealedSecretCRD';
+import { SyncStatusLabel } from './SyncStatusLabel';
 
-interface OwnerReference {
-  kind: string;
-  apiVersion: string;
+interface OwnerSectionProps {
   name: string;
-  uid: string;
+  namespace: string;
+  cluster: string;
 }
 
-interface SecretResource {
-  kind?: string;
-  metadata?: {
-    name?: string;
-    namespace?: string;
-    ownerReferences?: OwnerReference[];
-  };
-}
-
-interface SecretDetailsSectionProps {
-  resource: SecretResource;
-}
-
-/**
- * Secret details section component
- */
-export function SecretDetailsSection({ resource }: SecretDetailsSectionProps) {
-  // Check if this Secret is owned by a SealedSecret
-  const ownerRef = resource.metadata?.ownerReferences?.find(
-    ref => ref.kind === 'SealedSecret' && ref.apiVersion === 'bitnami.com/v1alpha1'
-  );
-
-  if (!ownerRef) {
-    return null;
-  }
-
-  // Fetch the parent SealedSecret
-  const [sealedSecret] = SealedSecret.useGet(ownerRef.name, resource.metadata.namespace);
+function OwnerSection({ name, namespace, cluster }: OwnerSectionProps) {
+  const [sealedSecret, error] = SealedSecret.useGet(name, namespace, { cluster });
 
   return (
     <SectionBox title="Sealed Secret">
-      {sealedSecret ? (
-        <NameValueTable
-          rows={[
-            {
-              name: 'Parent SealedSecret',
-              value: (
-                <Link
-                  routeName="sealedsecret"
-                  params={{
-                    namespace: sealedSecret.metadata.namespace,
-                    name: sealedSecret.metadata.name,
-                  }}
-                >
-                  {sealedSecret.metadata.name}
-                </Link>
-              ),
-            },
-            {
-              name: 'Scope',
-              value: sealedSecret.scope,
-            },
-            {
-              name: 'Sync Status',
-              value: (
-                <StatusLabel status={sealedSecret.isSynced ? 'success' : 'error'}>
-                  {sealedSecret.isSynced ? 'Synced' : 'Not Synced'}
-                </StatusLabel>
-              ),
-            },
-          ]}
-        />
-      ) : (
-        <p>Loading SealedSecret information...</p>
-      )}
+      <NameValueTable
+        rows={[
+          {
+            name: 'Managed by',
+            value: (
+              <Link routeName={DETAILS_ROUTE} params={{ namespace, name }} activeCluster={cluster}>
+                {name}
+              </Link>
+            ),
+          },
+          {
+            name: 'Scope',
+            hide: !sealedSecret,
+            value: sealedSecret && formatScope(sealedSecret.scope),
+          },
+          {
+            name: 'Sync Status',
+            hide: !sealedSecret,
+            value: sealedSecret && <SyncStatusLabel status={sealedSecret.syncStatus} />,
+          },
+          {
+            name: 'Error',
+            hide: !error,
+            value: `Failed to load the SealedSecret: ${error?.message}`,
+          },
+        ]}
+      />
     </SectionBox>
+  );
+}
+
+/** Section for the details page of Secrets that were created from a SealedSecret. */
+export function SecretDetailsSection({ resource }: { resource: K8s.cluster.KubeObject | null }) {
+  if (resource?.kind !== 'Secret') return null;
+
+  const owner = resource.metadata.ownerReferences?.find(
+    ref => ref.kind === SealedSecret.kind && ref.apiVersion.split('/')[0] === 'bitnami.com'
+  );
+  if (!owner) return null;
+
+  return (
+    <OwnerSection
+      name={owner.name}
+      namespace={resource.metadata.namespace ?? ''}
+      cluster={resource.cluster}
+    />
   );
 }

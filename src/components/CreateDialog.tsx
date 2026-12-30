@@ -1,0 +1,325 @@
+import { Icon } from '@iconify/react';
+import { K8s } from '@kinvolk/headlamp-plugin/lib';
+import { Dialog, Loader } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import {
+  Alert,
+  Autocomplete,
+  Box,
+  Button,
+  DialogActions,
+  DialogContent,
+  IconButton,
+  MenuItem,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useSnackbar } from 'notistack';
+import React from 'react';
+import { useLocation } from 'react-router-dom';
+import { useAsyncResult } from '../hooks/useAsyncResult';
+import { useCanCreate } from '../hooks/useCanCreate';
+import { useControllerConfig } from '../hooks/useControllerConfig';
+import { fetchCertificate } from '../lib/controller';
+import { errorMessage } from '../lib/errors';
+import { sealSecret } from '../lib/seal';
+import { SealedSecret } from '../lib/SealedSecretCRD';
+import { SECRET_TYPES } from '../lib/secretTypes';
+import { isValidDnsLabel } from '../lib/validators';
+import { SealedSecretScope } from '../types';
+import { CertificateSummary } from './CertificateSummary';
+
+const SCOPES: { scope: SealedSecretScope; label: string }[] = [
+  { scope: 'strict', label: 'Strict: only valid for this name and namespace' },
+  { scope: 'namespace-wide', label: 'Namespace-wide: can be renamed within the namespace' },
+  { scope: 'cluster-wide', label: 'Cluster-wide: valid under any name in any namespace' },
+];
+
+interface Entry {
+  id: number;
+  key: string;
+  text: string;
+  /** Content of a file, used instead of the text */
+  file?: { name: string; content: Uint8Array };
+  visible: boolean;
+}
+
+let nextId = 0;
+const newEntry = (key = ''): Entry => ({ id: nextId++, key, text: '', visible: false });
+const isBlank = (entry: Entry) => !entry.key && !entry.text && !entry.file;
+
+interface EntryRowProps {
+  entry: Entry;
+  onChange: (change: Partial<Entry>) => void;
+  onRemove: () => void;
+}
+
+function EntryRow({ entry, onChange, onRemove }: EntryRowProps) {
+  const { key, text, file, visible } = entry;
+  const label = key || 'new key';
+
+  async function handleFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const selected = event.target.files?.[0];
+    event.target.value = '';
+    if (!selected) return;
+    const content = new Uint8Array(await selected.arrayBuffer());
+    onChange({ file: { name: selected.name, content }, text: '', key: key || selected.name });
+  }
+
+  return (
+    <Box
+      role="group"
+      aria-label={`Entry ${label}`}
+      sx={{ display: 'flex', gap: 1, mb: 2, alignItems: 'flex-start' }}
+    >
+      <TextField
+        label="Key"
+        size="small"
+        value={key}
+        onChange={event => onChange({ key: event.target.value })}
+        sx={{ flex: 1 }}
+      />
+      <TextField
+        label="Value"
+        size="small"
+        multiline
+        maxRows={8}
+        value={file ? `${file.name} (${file.content.length} bytes)` : text}
+        onChange={event => onChange({ text: event.target.value })}
+        disabled={!!file}
+        autoComplete="off"
+        spellCheck={false}
+        sx={{
+          flex: 2,
+          // Hides the text like a password field, which cannot have more than one line.
+          '& textarea': { WebkitTextSecurity: visible || file ? 'none' : 'disc' },
+        }}
+        InputProps={{
+          endAdornment: file ? (
+            <IconButton
+              size="small"
+              onClick={() => onChange({ file: undefined })}
+              aria-label={`Remove file of ${label}`}
+            >
+              <Icon icon="mdi:close" />
+            </IconButton>
+          ) : (
+            <IconButton
+              size="small"
+              onClick={() => onChange({ visible: !visible })}
+              aria-label={`${visible ? 'Hide' : 'Show'} value of ${label}`}
+            >
+              <Icon icon={visible ? 'mdi:eye-off' : 'mdi:eye'} />
+            </IconButton>
+          ),
+        }}
+      />
+      <IconButton component="label" title="Use the content of a file">
+        <Icon icon="mdi:file-upload-outline" />
+        <input
+          type="file"
+          hidden
+          onChange={handleFile}
+          aria-label={`Use a file as value of ${label}`}
+        />
+      </IconButton>
+      <IconButton onClick={onRemove} aria-label={`Remove ${label}`}>
+        <Icon icon="mdi:delete" />
+      </IconButton>
+    </Box>
+  );
+}
+
+/** Namespace of the list's filter, if exactly one is selected. */
+function useFilteredNamespace(): string {
+  const namespace = new URLSearchParams(useLocation().search).get('namespace') ?? '';
+  return isValidDnsLabel(namespace) ? namespace : '';
+}
+
+/** Creates a SealedSecret from values that are encrypted in the browser. */
+export function CreateDialog({ onClose }: { onClose: () => void }) {
+  const [name, setName] = React.useState('');
+  const [namespace, setNamespace] = React.useState(useFilteredNamespace());
+  const [scope, setScope] = React.useState<SealedSecretScope>('strict');
+  const [type, setType] = React.useState(SECRET_TYPES[0].type);
+  const [entries, setEntries] = React.useState<Entry[]>([newEntry()]);
+  const [error, setError] = React.useState<string>();
+  const [creating, setCreating] = React.useState(false);
+
+  const { enqueueSnackbar } = useSnackbar();
+  const { cluster, config } = useControllerConfig();
+  const {
+    value: certificate,
+    error: certificateError,
+    reload,
+  } = useAsyncResult(React.useCallback(() => fetchCertificate(cluster, config), [cluster, config]));
+  const [namespaces] = K8s.ResourceClasses.Namespace.useList();
+  const canCreate = useCanCreate(namespace);
+
+  function changeEntry(id: number, change: Partial<Entry>) {
+    setEntries(current =>
+      current.map(entry => (entry.id === id ? { ...entry, ...change } : entry))
+    );
+  }
+
+  function changeType(newType: string) {
+    setType(newType);
+    const keys = SECRET_TYPES.find(candidate => candidate.type === newType)?.keys ?? [];
+    setEntries(current => {
+      // Drop rows without a value, they are blank or left over from another type.
+      const kept = current.filter(entry => entry.text || entry.file);
+      const missing = keys.filter(key => !kept.some(entry => entry.key === key));
+      const result = [...kept, ...missing.map(newEntry)];
+      return result.length > 0 ? result : [newEntry()];
+    });
+  }
+
+  async function handleCreate() {
+    if (!certificate) return;
+    const encoder = new TextEncoder();
+    const sealed = sealSecret(
+      {
+        name,
+        namespace,
+        scope,
+        type,
+        entries: entries
+          .filter(entry => !isBlank(entry))
+          .map(({ key, text, file }) => ({ key, value: file?.content ?? encoder.encode(text) })),
+      },
+      certificate
+    );
+    if (!sealed.ok) {
+      setError(sealed.error);
+      return;
+    }
+
+    setError(undefined);
+    setCreating(true);
+    try {
+      await SealedSecret.apiEndpoint.post(sealed.value, {}, cluster);
+      enqueueSnackbar(`Created SealedSecret ${name}`, { variant: 'success' });
+      onClose();
+    } catch (error) {
+      setError(`Failed to create the SealedSecret: ${errorMessage(error)}`);
+      setCreating(false);
+    }
+  }
+
+  return (
+    <Dialog open onClose={onClose} title="Create Sealed Secret" maxWidth="md" fullWidth>
+      <DialogContent>
+        <TextField
+          label="Name"
+          value={name}
+          onChange={event => setName(event.target.value)}
+          fullWidth
+          required
+          margin="dense"
+        />
+        <Autocomplete
+          freeSolo
+          options={namespaces?.map(item => item.getName()) ?? []}
+          inputValue={namespace}
+          onInputChange={(_, value) => setNamespace(value)}
+          renderInput={params => (
+            <TextField
+              {...params}
+              label="Namespace"
+              required
+              margin="dense"
+              error={canCreate === false}
+              helperText={
+                canCreate === false &&
+                'You are not allowed to create SealedSecrets in this namespace'
+              }
+            />
+          )}
+        />
+        <TextField
+          select
+          label="Scope"
+          value={scope}
+          onChange={event => setScope(event.target.value as SealedSecretScope)}
+          fullWidth
+          margin="dense"
+        >
+          {SCOPES.map(({ scope, label }) => (
+            <MenuItem key={scope} value={scope}>
+              {label}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          select
+          label="Type"
+          value={type}
+          onChange={event => changeType(event.target.value)}
+          fullWidth
+          margin="dense"
+        >
+          {SECRET_TYPES.map(({ type, label }) => (
+            <MenuItem key={type} value={type}>
+              {label}
+            </MenuItem>
+          ))}
+        </TextField>
+
+        <Typography variant="h6" sx={{ mt: 2, mb: 1 }}>
+          Data
+        </Typography>
+        {entries.map(entry => (
+          <EntryRow
+            key={entry.id}
+            entry={entry}
+            onChange={change => changeEntry(entry.id, change)}
+            onRemove={() => setEntries(current => current.filter(({ id }) => id !== entry.id))}
+          />
+        ))}
+        <Button
+          startIcon={<Icon icon="mdi:plus" />}
+          onClick={() => setEntries(current => [...current, newEntry()])}
+        >
+          Add key
+        </Button>
+
+        <Typography variant="h6" sx={{ mt: 2, mb: 1 }}>
+          Sealing Certificate
+        </Typography>
+        <Typography variant="body2" color="text.secondary" paragraph>
+          The values are encrypted in your browser with the certificate of{' '}
+          {config.controllerNamespace}/{config.controllerName}. Only that controller can decrypt
+          them.
+        </Typography>
+        {certificate && <CertificateSummary info={certificate.info} />}
+        {!certificate && !certificateError && <Loader title="Loading certificate" />}
+        {certificateError && (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={reload}>
+                Retry
+              </Button>
+            }
+          >
+            Failed to fetch the certificate: {certificateError}
+          </Alert>
+        )}
+        {error && (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            {error}
+          </Alert>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button
+          variant="contained"
+          onClick={handleCreate}
+          disabled={!certificate || creating || canCreate === false}
+        >
+          Create
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

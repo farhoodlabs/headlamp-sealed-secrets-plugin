@@ -1,289 +1,127 @@
-/**
- * Unit tests for controller API helpers
- */
+import { createCertificate } from '../testing/certificate';
+import { CLUSTER, fakeCluster, status } from '../testing/headlamp';
+import { SealedSecretInterface } from '../types';
+import { DEFAULT_CONFIG } from './config';
+import { checkControllerHealth, fetchCertificate, listSealingKeys, reencrypt } from './controller';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  checkControllerHealth,
-  fetchPublicCertificate,
-  getPluginConfig,
-  rotateSealedSecret,
-  savePluginConfig,
-} from './controller';
+const SERVICES = '/api/v1/namespaces/kube-system/services';
+const SERVICE = `${SERVICES}/sealed-secrets-controller`;
+const PROXY = `${SERVICES}/http:sealed-secrets-controller:http/proxy`;
+const service = (name?: string) => ({ spec: { ports: [{ port: 8080, name }] } });
 
-// Mock retry to avoid real delays
-vi.mock('./retry', () => ({
-  retryWithBackoff: vi.fn((fn: () => Promise<unknown>) => fn()),
-}));
+afterEach(() => vi.unstubAllGlobals());
 
-describe('controller', () => {
-  let originalFetch: typeof global.fetch;
-
-  beforeEach(() => {
-    originalFetch = global.fetch;
-    localStorage.clear();
+describe('fetchCertificate', () => {
+  it('fetches the certificate through the service proxy of the cluster', async () => {
+    const { pem } = createCertificate();
+    fakeCluster({ [SERVICE]: service('http'), [`${PROXY}/v1/cert.pem`]: pem });
+    const result = await fetchCertificate(CLUSTER, DEFAULT_CONFIG);
+    expect(result.ok && result.value.pem).toBe(pem);
   });
 
-  afterEach(() => {
-    global.fetch = originalFetch;
-    localStorage.clear();
-    vi.restoreAllMocks();
+  it('addresses the port by name, or leaves it out if it has none, like kubeseal', async () => {
+    const requests = fakeCluster({ [SERVICE]: service() });
+    await fetchCertificate(CLUSTER, DEFAULT_CONFIG);
+    expect(requests.map(request => request.path)).toEqual([
+      SERVICE,
+      `${SERVICES}/http:sealed-secrets-controller:/proxy/v1/cert.pem`,
+    ]);
   });
 
-  describe('getPluginConfig / savePluginConfig', () => {
-    it('should return default config when no stored config', () => {
-      const config = getPluginConfig();
-      expect(config.controllerName).toBe('sealed-secrets-controller');
-      expect(config.controllerNamespace).toBe('kube-system');
-      expect(config.controllerPort).toBe(8080);
-    });
+  it.each([
+    ['the service does not exist', {}],
+    [
+      'it is not allowed',
+      { [SERVICE]: service('http'), [`${PROXY}/v1/cert.pem`]: status(403, 'Forbidden') },
+    ],
+    [
+      'the answer is not a certificate',
+      { [SERVICE]: service('http'), [`${PROXY}/v1/cert.pem`]: '<html></html>' },
+    ],
+  ])('fails if %s', async (_, handlers) => {
+    fakeCluster(handlers);
+    expect((await fetchCertificate(CLUSTER, DEFAULT_CONFIG)).ok).toBe(false);
+  });
+});
 
-    it('should round-trip saved config', () => {
-      const custom = {
-        controllerName: 'my-controller',
-        controllerNamespace: 'sealed-secrets',
-        controllerPort: 9090,
-      };
-      savePluginConfig(custom);
-      const loaded = getPluginConfig();
-      expect(loaded).toEqual(custom);
-    });
-
-    it('should return default config on invalid JSON', () => {
-      localStorage.setItem('sealed-secrets-plugin-config', 'not json');
-      const config = getPluginConfig();
-      expect(config.controllerName).toBe('sealed-secrets-controller');
-    });
-
-    it('should overwrite previous config', () => {
-      savePluginConfig({
-        controllerName: 'first',
-        controllerNamespace: 'ns1',
-        controllerPort: 1111,
-      });
-      savePluginConfig({
-        controllerName: 'second',
-        controllerNamespace: 'ns2',
-        controllerPort: 2222,
-      });
-      const config = getPluginConfig();
-      expect(config.controllerName).toBe('second');
-    });
+describe('checkControllerHealth', () => {
+  it('is healthy if the controller says so', async () => {
+    fakeCluster({ [SERVICE]: service('http'), [`${PROXY}/healthz`]: 'ok\n' });
+    expect(await checkControllerHealth(CLUSTER, DEFAULT_CONFIG)).toMatchObject({ healthy: true });
   });
 
-  describe('fetchPublicCertificate', () => {
-    it('should return certificate on success', async () => {
-      const certPEM = '-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----';
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        text: () => Promise.resolve(certPEM),
-      });
-
-      const config = getPluginConfig();
-      const result = await fetchPublicCertificate(config);
-
-      expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.value).toBe(certPEM);
-      }
-      expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('/v1/cert.pem'));
-    });
-
-    it('should return error on HTTP failure', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 503,
-        statusText: 'Service Unavailable',
-      });
-
-      const config = getPluginConfig();
-      const result = await fetchPublicCertificate(config);
-
-      expect(result.ok).toBe(false);
-      if (result.ok === false) {
-        expect(result.error).toContain('Unable to fetch controller certificate');
-      }
-    });
-
-    it('should return error on network failure', async () => {
-      global.fetch = vi.fn().mockRejectedValue(new Error('Network error'));
-
-      const config = getPluginConfig();
-      const result = await fetchPublicCertificate(config);
-
-      expect(result.ok).toBe(false);
-      if (result.ok === false) {
-        expect(result.error).toContain('Unable to fetch controller certificate');
-      }
-    });
+  it('is not healthy if there is no controller', async () => {
+    fakeCluster({});
+    expect(await checkControllerHealth(CLUSTER, DEFAULT_CONFIG)).toMatchObject({ healthy: false });
   });
 
-  describe('checkControllerHealth', () => {
-    it('should return healthy status on 200', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        headers: new Headers({ 'X-Controller-Version': '0.24.0' }),
-      });
-
-      const config = getPluginConfig();
-      const result = await checkControllerHealth(config);
-
-      expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.value.healthy).toBe(true);
-        expect(result.value.reachable).toBe(true);
-        expect(result.value.version).toBe('0.24.0');
-        expect(result.value.latencyMs).toBeDefined();
-      }
-    });
-
-    it('should return unhealthy reachable on non-200', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-        statusText: 'Internal Server Error',
-        headers: new Headers(),
-      });
-
-      const config = getPluginConfig();
-      const result = await checkControllerHealth(config);
-
-      expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.value.healthy).toBe(false);
-        expect(result.value.reachable).toBe(true);
-        expect(result.value.error).toContain('500');
-      }
-    });
-
-    it('should return unreachable on network error', async () => {
-      global.fetch = vi.fn().mockRejectedValue(new Error('Connection refused'));
-
-      const config = getPluginConfig();
-      const result = await checkControllerHealth(config);
-
-      expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.value.healthy).toBe(false);
-        expect(result.value.reachable).toBe(false);
-        expect(result.value.error).toBe('Connection refused');
-      }
-    });
-
-    it('should handle timeout (AbortError)', async () => {
-      const abortError = new Error('The operation was aborted');
-      abortError.name = 'AbortError';
-      global.fetch = vi.fn().mockRejectedValue(abortError);
-
-      const config = getPluginConfig();
-      const result = await checkControllerHealth(config);
-
-      expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.value.healthy).toBe(false);
-        expect(result.value.reachable).toBe(false);
-        expect(result.value.error).toContain('timed out');
-      }
-    });
-
-    it('should return undefined version when header is absent', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        headers: new Headers(),
-      });
-
-      const config = getPluginConfig();
-      const result = await checkControllerHealth(config);
-
-      expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.value.version).toBeUndefined();
-      }
-    });
-
-    it('should use correct healthz endpoint', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        headers: new Headers(),
-      });
-
-      const config = {
-        controllerName: 'my-ss',
-        controllerNamespace: 'my-ns',
-        controllerPort: 9090,
-      };
-      await checkControllerHealth(config);
-
-      expect(global.fetch).toHaveBeenCalledWith(
-        '/api/v1/namespaces/my-ns/services/http:my-ss:9090/proxy/healthz',
-        expect.objectContaining({ method: 'GET' })
-      );
-    });
+  it('is not healthy if something else answers with status 200', async () => {
+    fakeCluster({ [SERVICE]: service('http'), [`${PROXY}/healthz`]: '<!doctype html>' });
+    expect(await checkControllerHealth(CLUSTER, DEFAULT_CONFIG)).toMatchObject({ healthy: false });
   });
 
-  describe('rotateSealedSecret', () => {
-    it('should return rotated YAML on success', async () => {
-      const rotatedYaml = '{"apiVersion":"bitnami.com/v1alpha1","kind":"SealedSecret"}';
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        text: () => Promise.resolve(rotatedYaml),
-      });
+  it('is not healthy if the request does not reach the cluster', async () => {
+    fakeCluster({ [SERVICE]: service('http'), [`${PROXY}/healthz`]: 'ok' });
+    expect(await checkControllerHealth('', DEFAULT_CONFIG)).toMatchObject({ healthy: false });
+  });
+});
 
-      const config = getPluginConfig();
-      const result = await rotateSealedSecret(config, '{"old":"data"}');
-
-      expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.value).toBe(rotatedYaml);
-      }
+describe('reencrypt', () => {
+  it('returns the data encrypted by the controller', async () => {
+    const requests = fakeCluster({
+      [SERVICE]: service('http'),
+      [`POST ${PROXY}/v1/rotate`]: { spec: { encryptedData: { a: 'new' } } },
     });
+    const sealedSecret = {
+      kind: 'SealedSecret',
+      metadata: { name: 'x', namespace: 'y', resourceVersion: '1', managedFields: [] },
+      spec: { encryptedData: { a: 'old' } },
+      status: {},
+    } as unknown as SealedSecretInterface;
 
-    it('should return error on HTTP failure', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 400,
-        statusText: 'Bad Request',
-      });
-
-      const config = getPluginConfig();
-      const result = await rotateSealedSecret(config, '{"data":"test"}');
-
-      expect(result.ok).toBe(false);
-      if (result.ok === false) {
-        expect(result.error).toContain('Unable to rotate');
-      }
+    expect(await reencrypt(CLUSTER, DEFAULT_CONFIG, sealedSecret)).toEqual({
+      ok: true,
+      value: { a: 'new' },
     });
-
-    it('should return error on network failure', async () => {
-      global.fetch = vi.fn().mockRejectedValue(new Error('fetch failed'));
-
-      const config = getPluginConfig();
-      const result = await rotateSealedSecret(config, '{}');
-
-      expect(result.ok).toBe(false);
-      if (result.ok === false) {
-        expect(result.error).toContain('Unable to rotate');
-      }
+    expect(requests.at(-1)?.body).toEqual({
+      apiVersion: 'bitnami.com/v1alpha1',
+      kind: 'SealedSecret',
+      metadata: { name: 'x', namespace: 'y' },
+      spec: { encryptedData: { a: 'old' } },
     });
+  });
+});
 
-    it('should POST to rotate endpoint with JSON content type', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        text: () => Promise.resolve('rotated'),
-      });
+describe('listSealingKeys', () => {
+  const SECRETS = '/api/v1/namespaces/kube-system/secrets';
+  const LABEL = 'sealedsecrets.bitnami.com/sealed-secrets-key';
+  const key = (name: string, created: string, label = 'active') => ({
+    metadata: { name, creationTimestamp: created, labels: { [LABEL]: label } },
+  });
 
-      const config = getPluginConfig();
-      const yaml = '{"test":"data"}';
-      await rotateSealedSecret(config, yaml);
+  it('requests only the metadata of sealing keys', async () => {
+    const requests = fakeCluster({ [SECRETS]: { items: [] } });
+    await listSealingKeys(CLUSTER, 'kube-system');
+    expect(requests).toHaveLength(1);
+    expect(requests[0].accept).toContain('as=PartialObjectMetadataList');
+    expect(requests[0].search.get('labelSelector')).toBe(LABEL);
+  });
 
-      expect(global.fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/v1/rotate'),
-        expect.objectContaining({
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: yaml,
-        })
-      );
+  it('marks the newest key that is not compromised as current', async () => {
+    fakeCluster({
+      [SECRETS]: {
+        items: [
+          key('old', '2025-01-01T00:00:00Z'),
+          key('newest', '2026-01-01T00:00:00Z', 'compromised'),
+          key('new', '2025-06-01T00:00:00Z'),
+        ],
+      },
     });
+    const result = await listSealingKeys(CLUSTER, 'kube-system');
+    expect(result.ok && result.value.map(({ name, isCurrent }) => [name, isCurrent])).toEqual([
+      ['newest', false],
+      ['new', true],
+      ['old', false],
+    ]);
   });
 });

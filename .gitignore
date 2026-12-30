@@ -30,3 +30,6 @@ e2e/.auth/state.json
 playwright-report/
 test-results/
 package-lock.json
+
+# E2E
+e2e/.work/

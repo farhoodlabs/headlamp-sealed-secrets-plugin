@@ -1,6 +1,6 @@
 # ADR 002: Branded Types for Type Safety
 
-**Status**: Accepted
+**Status**: Superseded by [ADR 008](008-headlamp-building-blocks.md)
 
 **Date**: 2026-02-11
 

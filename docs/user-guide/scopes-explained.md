@@ -387,10 +387,7 @@ kubectl apply -f sealed-secret.yaml --namespace staging
 ## Next Steps
 
 - **[RBAC Permissions](rbac-permissions.md)** - Control who can create/view sealed secrets
-- **[Creating Secrets](creating-secrets.md)** - Complete guide to secret creation
-- **[Secret Rotation](../tutorials/secret-rotation.md)** - Rotate secrets and keys
 
 ## Resources
 
 - [Sealed Secrets Scopes Documentation](https://github.com/bitnami-labs/sealed-secrets#scopes)
-- [Security Best Practices](../deployment/security-hardening.md)

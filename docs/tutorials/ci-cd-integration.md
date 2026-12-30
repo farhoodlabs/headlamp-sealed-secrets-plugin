@@ -69,7 +69,7 @@ choco install kubeseal
 **Verify installation:**
 ```bash
 kubeseal --version
-# Output: kubeseal version: v0.24.0
+# Output: kubeseal version: ...
 ```
 
 ## Step 3: Create Sealed Secrets in CI/CD
@@ -454,8 +454,6 @@ openssl x509 -in sealed-secrets-cert.pem -noout -enddate
 
 ## Next Steps
 
-- **[Multi-Cluster Setup](multi-cluster-setup.md)** - Manage secrets across multiple clusters
-- **[Secret Rotation](secret-rotation.md)** - Rotate secrets and certificates
 - **[RBAC Permissions](../user-guide/rbac-permissions.md)** - Configure access control
 
 ## Resources

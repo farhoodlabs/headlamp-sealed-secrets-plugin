@@ -4,13 +4,9 @@ version: "1.0.2"
 name: headlamp-sealed-secrets
 displayName: Sealed Secrets
 createdAt: "2026-02-12T00:00:00Z"
-description: A comprehensive Headlamp plugin for managing Bitnami Sealed Secrets with client-side encryption and RBAC-aware UI
+description: Create and manage Bitnami Sealed Secrets in Headlamp, encrypted in your browser
 license: Apache-2.0
-homeURL: https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin
-appVersion: "0.36.1"
-containersImages:
-  - name: sealed-secrets-controller
-    image: docker.io/bitnami/sealed-secrets-controller:v0.24.0
+homeURL: https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin
 keywords:
   - headlamp
   - kubernetes
@@ -19,58 +15,53 @@ keywords:
   - encryption
   - security
 annotations:
-  headlamp/plugin/archive-url: "https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin/releases/download/v1.0.2/sealed-secrets-1.0.2.tar.gz"
+  headlamp/plugin/archive-url: "https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin/releases/download/v1.0.2/sealed-secrets-1.0.2.tar.gz"
   headlamp/plugin/archive-checksum: sha256:0eaf34d380d133120d3a50c890e0c96b23717427887b1f23377a841cb3783b11
-  headlamp/plugin/version-compat: ">=0.13.0"
+  headlamp/plugin/version-compat: ">=0.42.0"
   headlamp/plugin/distro-compat: "desktop,in-cluster,web,docker-desktop"
 links:
   - name: Source Code
-    url: https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin
+    url: https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin
   - name: Sealed Secrets
     url: https://github.com/bitnami-labs/sealed-secrets
   - name: Headlamp
     url: https://headlamp.dev
 install: |
-  ## Installation
+  Requires Headlamp v0.42 or later and the [Sealed Secrets controller](https://github.com/bitnami-labs/sealed-secrets#installation) in your cluster.
 
-  ### Prerequisites
+  **Headlamp desktop:** open the Plugin Catalog, search for "Sealed Secrets" and install it.
 
-  1. [Headlamp](https://headlamp.dev) v0.13.0 or later
-  2. Sealed Secrets controller installed on your cluster:
-     ```bash
-     kubectl apply -f https://github.com/bitnami-labs/sealed-secrets/releases/download/v0.24.0/controller.yaml
-     ```
+  **Headlamp in a cluster:** add the plugin to the values of the Headlamp Helm chart:
 
-  ### Install via Headlamp Plugin Catalog
+  ```yaml
+  pluginsManager:
+    enabled: true
+    configContent: |
+      plugins:
+        - name: headlamp-sealed-secrets
+          source: https://artifacthub.io/packages/headlamp/headlamp-sealed-secrets/headlamp-sealed-secrets
+  ```
 
-  1. Open Headlamp and navigate to **Settings → Plugin Catalog**
-  2. Search for **"Sealed Secrets"**
-  3. Click **Install** and restart Headlamp when prompted
-
-  The plugin is sourced directly from [ArtifactHub](https://artifacthub.io/packages/headlamp/headlamp/headlamp-sealed-secrets).
-
-  ## Usage
-
-  After installation, navigate to **Sealed Secrets** in the Headlamp sidebar to:
-  - View and manage SealedSecrets
-  - Create new encrypted secrets
-  - Manage sealing keys
-  - Configure controller settings
-
-  For detailed usage instructions, see the [README](https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin/blob/main/README.md).
+  If your controller is not the Service `sealed-secrets-controller` in `kube-system`, set its location under **Settings → Plugins → sealed-secrets**.
 changes:
   - kind: fixed
-    description: "Fix ArtifactHub checksum — release workflow now computes checksums after rebuilding tarball"
-  - kind: changed
-    description: "Bump to v1.0.0 — stable public release with comprehensive tests, ArtifactHub-only installation, and full RBAC-aware UI"
-  - kind: added
-    description: Explicit vitest and @testing-library devDependencies for reliable test execution
+    description: SealedSecrets created with the plugin can be decrypted by the controller. Create those made with earlier versions again
   - kind: fixed
-    description: Removed install-plugin.sh custom install script (ArtifactHub-only policy)
+    description: Permission checks, controller status and certificate come from the cluster, so creating, re-encrypting and deleting works
+  - kind: fixed
+    description: Opening a SealedSecret no longer crashes the page
+  - kind: fixed
+    description: The Sealing Keys page and the namespace filter work
+  - kind: added
+    description: Secret types, values from files, search and sorting, settings for every cluster
+  - kind: changed
+    description: Requires Headlamp v0.42 or later
+  - kind: security
+    description: Sealing keys are listed without their private keys, and values are hidden until revealed
 maintainers:
-  - name: privilegedescalation
-    email: privilegedescalation@users.noreply.github.com
+  - name: farhoodlabs
+    email: farhoodlabs@users.noreply.github.com
 recommendations:
   - url: https://artifacthub.io/packages/helm/sealed-secrets/sealed-secrets
 provider:
-  name: privilegedescalation
+  name: farhoodlabs

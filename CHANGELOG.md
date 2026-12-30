@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
+The plugin moved to [farhoodlabs/headlamp-sealed-secrets-plugin](https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin).
+
+**SealedSecrets that were created with an earlier version of this plugin cannot be decrypted by the controller.** They show as "Not Synced". Create them again.
+
+### Added
+
+- Create dialog: Secret types (image pull secret, TLS, basic authentication, SSH key), values from files including binary ones, multi-line values
+- Create dialog: shows the certificate and its fingerprint, and whether you may create SealedSecrets in the chosen namespace
+- List: search, sorting, filters, and namespace-scoped access
+- Details page: edit, delete and events from Headlamp, and whether the resulting Secret belongs to the SealedSecret
+- Settings for every cluster separately
+
+### Changed
+
+- Requires Headlamp v0.42 or later
+- Details of a SealedSecret are a page instead of a drawer. URLs are unchanged
+- Sealing Keys: shows the current certificate, and requests only the metadata of the keys
+- The value of a Secret is hidden until you reveal it
+- The port of the controller is read from its Service, the setting is gone. Name and namespace are taken over from earlier versions
+
+### Fixed
+
+- Encryption uses the format of kubeseal. Before, the controller could not decrypt anything created with the plugin
+- Permission checks, controller status and certificate come from the cluster. Before, nobody could create, delete or re-encrypt SealedSecrets, and the controller was always reported as healthy
+- Opening a SealedSecret no longer crashes the page
+- The Sealing Keys page can be opened
+- Re-encrypt saves its result
+- The namespace filter of the list works
+- Keys like `.dockerconfigjson` and `.env` are accepted
+- Values that are not ASCII are displayed and copied correctly
+- Users without administrator permissions can reach the controller
+
+### Security
+
+- node-forge 1.6.0
+
+## [1.0.2] - 2026-04-15
+
+### Fixed
+
+- Corrected the release workflow after 1.0.1
+
+## [1.0.1] - 2026-04-15
+
+### Fixed
+
+- Checksum of the archive on ArtifactHub
+- node-forge 1.4.0
+
 ## [1.0.0] - 2026-03-24
 
 ### Added

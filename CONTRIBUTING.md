@@ -53,18 +53,24 @@ pnpm run format:check # Check formatting
 
 Also ensure:
 
-- Tests are added or updated for any new or changed functionality
-- Documentation (README.md, CLAUDE.md) is updated if you added features or changed behavior
+- Tests are added or updated for any new or changed functionality, see [Testing](docs/development/testing.md)
+- Documentation (README.md, docs/, CLAUDE.md) and CHANGELOG.md are updated if you added features or changed behavior
 - Your branch is up to date with `main`
 
 ## Coding Conventions
 
 - **TypeScript strict mode** -- no `any`, use `unknown` with type guards at API boundaries
 - **Functional React components only** -- no class components
-- **Headlamp components** -- use `@kinvolk/headlamp-plugin/lib/CommonComponents`, not raw MUI
+- **Headlamp first** -- use what Headlamp provides, see [ADR 008](docs/architecture/adr/008-headlamp-building-blocks.md). MUI for the rest, no other UI libraries
 - **Named exports** -- prefer named exports over default exports
 - **Conventional Commits** -- use `feat:`, `fix:`, `docs:`, `chore:`, etc. for commit messages
 - **Import order** -- React, third-party libraries, Headlamp imports, local imports
+
+## Releasing
+
+1. Move the entries under "Unreleased" in `CHANGELOG.md` to the new version, and describe it under `changes` in `artifacthub-pkg.yml`.
+2. Run the **Release** workflow with the version. It builds and publishes the release, and opens a PR with the new version, archive URL and checksum.
+3. Merge that PR. ArtifactHub picks the version up from `main` within the hour.
 
 ## License
 

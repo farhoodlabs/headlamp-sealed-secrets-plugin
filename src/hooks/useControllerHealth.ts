@@ -1,68 +1,36 @@
-/**
- * Custom Hook for Controller Health Monitoring
- *
- * Provides controller health status with automatic refresh capability.
- */
-
 import React from 'react';
-import { checkControllerHealth, ControllerHealthStatus, getPluginConfig } from '../lib/controller';
+import { checkControllerHealth, ControllerHealth } from '../lib/controller';
+import { ControllerConfig } from '../types';
+
+const REFRESH_INTERVAL_MS = 30000;
+/** The location can be typed on the settings page, do not send a request for every character. */
+const DEBOUNCE_MS = 300;
 
 /**
- * Custom hook for monitoring controller health
+ * Health of a controller, checked again every 30 seconds.
  *
- * Automatically checks controller health on mount and can optionally
- * refresh at a specified interval.
- *
- * @param autoRefresh Whether to automatically refresh health status
- * @param refreshIntervalMs Refresh interval in milliseconds (default: 30000ms = 30s)
- * @returns Object with health status, loading state, and manual refresh function
- *
- * @example
- * // Manual refresh only
- * const { health, loading, refresh } = useControllerHealth();
- *
- * // Auto-refresh every 30 seconds
- * const { health, loading } = useControllerHealth(true, 30000);
- *
- * // Auto-refresh every 10 seconds
- * const { health, loading } = useControllerHealth(true, 10000);
+ * The last known status is kept during a check, it is null only before the first one.
  */
-export function useControllerHealth(autoRefresh = false, refreshIntervalMs = 30000) {
-  const [health, setHealth] = React.useState<ControllerHealthStatus | null>(null);
-  const [loading, setLoading] = React.useState(true);
+export function useControllerHealth(cluster: string, config: ControllerConfig) {
+  const { controllerName, controllerNamespace } = config;
+  const [health, setHealth] = React.useState<ControllerHealth | null>(null);
 
-  const fetchHealth = React.useCallback(async () => {
-    setLoading(true);
-
-    const config = getPluginConfig();
-    const result = await checkControllerHealth(config);
-
-    if (result.ok === false) {
-      setHealth({
-        healthy: false,
-        reachable: false,
-        error: result.error,
-      });
-    } else {
-      setHealth(result.value);
-    }
-
-    setLoading(false);
-  }, []);
-
-  // Initial fetch and auto-refresh setup
   React.useEffect(() => {
-    fetchHealth();
+    let cancelled = false;
+    const check = async () => {
+      const result = await checkControllerHealth(cluster, { controllerName, controllerNamespace });
+      if (!cancelled) setHealth(result);
+    };
 
-    if (autoRefresh) {
-      const interval = setInterval(fetchHealth, refreshIntervalMs);
-      return () => clearInterval(interval);
-    }
-  }, [autoRefresh, refreshIntervalMs, fetchHealth]);
+    setHealth(null);
+    const first = setTimeout(check, DEBOUNCE_MS);
+    const interval = setInterval(check, REFRESH_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(first);
+      clearInterval(interval);
+    };
+  }, [cluster, controllerName, controllerNamespace]);
 
-  return {
-    health,
-    loading,
-    refresh: fetchHealth,
-  };
+  return health;
 }

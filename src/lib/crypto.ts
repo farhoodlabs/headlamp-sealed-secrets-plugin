@@ -1,211 +1,120 @@
 /**
- * Client-side encryption utilities for Sealed Secrets
+ * Client-side encryption in the format of kubeseal
  *
- * This module handles the encryption of secret values using the sealed-secrets
- * controller's public key. The encryption process matches the kubeseal CLI tool:
+ * Mirrors HybridEncrypt and EncryptionLabel of sealed-secrets:
+ * https://github.com/bitnami-labs/sealed-secrets/blob/main/pkg/crypto/crypto.go
+ * https://github.com/bitnami-labs/sealed-secrets/blob/main/pkg/apis/sealedsecrets/v1alpha1/sealedsecret_expansion.go
  *
- * 1. Generate a random AES-256-GCM session key
- * 2. Encrypt the secret value with the session key
- * 3. Encrypt the session key with the RSA public key (OAEP + SHA-256)
- * 4. Construct the payload: 2-byte length prefix + encrypted session key + encrypted data
- * 5. Base64-encode the result
+ * node-forge instead of WebCrypto, because crypto.subtle only exists in secure contexts
+ * and Headlamp is often served over plain HTTP inside a cluster.
  */
 
 import forge from 'node-forge';
-import {
-  Base64String,
-  CertificateInfo,
-  Err,
-  Ok,
-  PEMCertificate,
-  PlaintextValue,
-  Result,
-  SealedSecretScope,
-} from '../types';
+import { CertificateInfo, Err, Ok, Result, SealedSecretScope } from '../types';
+import { errorMessage } from './errors';
 
-/**
- * Parse a PEM certificate and extract the RSA public key
- *
- * @param pemCert PEM-encoded certificate string (branded type)
- * @returns Result containing the public key or an error message
- */
-export function parsePublicKeyFromCert(
-  pemCert: PEMCertificate
-): Result<forge.pki.rsa.PublicKey, string> {
-  try {
-    const cert = forge.pki.certificateFromPem(pemCert);
-    const publicKey = cert.publicKey as forge.pki.rsa.PublicKey;
-    return Ok(publicKey);
-  } catch (error) {
-    return Err(`Failed to parse certificate: ${error}`);
+const SESSION_KEY_BYTES = 32;
+const GCM_NONCE_BYTES = 12;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Label that binds the session key to the resource, depending on the scope. */
+function encryptionLabel(namespace: string, name: string, scope: SealedSecretScope): string {
+  switch (scope) {
+    case 'cluster-wide':
+      return '';
+    case 'namespace-wide':
+      return namespace;
+    case 'strict':
+      return `${namespace}/${name}`;
   }
 }
 
-/**
- * Encrypt a secret value using the kubeseal format
- *
- * @param publicKey RSA public key from the controller's certificate
- * @param value The plaintext secret value to encrypt (branded type)
- * @param namespace The namespace (for strict/namespace-wide scoping)
- * @param name The secret name (for strict scoping)
- * @param key The key name within the secret
- * @param scope The encryption scope
- * @returns Result containing base64-encoded encrypted value or error message
- */
+/** forge works on strings with one character per byte. */
+function toBinaryString(bytes: Uint8Array): string {
+  const CHUNK = 0x8000; // Stay below the limit for the number of arguments
+  let result = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    result += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return result;
+}
+
 function encryptValue(
   publicKey: forge.pki.rsa.PublicKey,
-  value: PlaintextValue,
-  namespace: string,
-  name: string,
-  key: string,
-  scope: SealedSecretScope
-): Result<Base64String, string> {
+  value: Uint8Array,
+  label: string
+): string {
+  const sessionKey = forge.random.getBytesSync(SESSION_KEY_BYTES);
+  const encryptedSessionKey = publicKey.encrypt(sessionKey, 'RSA-OAEP', {
+    md: forge.md.sha256.create(),
+    mgf1: { md: forge.md.sha256.create() },
+    label,
+  });
+
+  const cipher = forge.cipher.createCipher('AES-GCM', sessionKey);
+  // A zero nonce is what the controller expects. It is safe because every session key
+  // encrypts exactly one value.
+  cipher.start({ iv: '\0'.repeat(GCM_NONCE_BYTES) });
+  cipher.update(forge.util.createBuffer(toBinaryString(value)));
+  cipher.finish();
+
+  // RSA ciphertext length (2 bytes, big endian) | RSA ciphertext | AES ciphertext | GCM tag
+  const payload = forge.util.createBuffer();
+  payload.putInt16(encryptedSessionKey.length);
+  payload.putBytes(encryptedSessionKey);
+  payload.putBuffer(cipher.output);
+  payload.putBuffer(cipher.mode.tag);
+  return forge.util.encode64(payload.getBytes());
+}
+
+/**
+ * Encrypt the values of a Secret with the controller's certificate.
+ *
+ * @returns the `encryptedData` of the SealedSecret
+ */
+export function encryptData(
+  certificatePem: string,
+  data: Record<string, Uint8Array>,
+  target: { namespace: string; name: string; scope: SealedSecretScope }
+): Result<Record<string, string>> {
   try {
-    // Generate a random 32-byte (256-bit) AES session key
-    const sessionKey = forge.random.getBytesSync(32);
-
-    // Construct the label for RSA-OAEP based on scope
-    // This binds the encryption to specific namespace/name/key depending on scope
-    let label = '';
-    if (scope === 'strict') {
-      // Strict scope: namespace.name.key
-      label = `${namespace}.${name}.${key}`;
-    } else if (scope === 'namespace-wide') {
-      // Namespace-wide scope: namespace.key
-      label = `${namespace}.${key}`;
-    } else {
-      // Cluster-wide scope: just the key
-      label = key;
-    }
-
-    // Encrypt the session key with RSA-OAEP (SHA-256)
-    const encryptedSessionKey = publicKey.encrypt(sessionKey, 'RSA-OAEP', {
-      md: forge.md.sha256.create(),
-      mgf1: {
-        md: forge.md.sha256.create(),
-      },
-      label: label,
-    });
-
-    // Encrypt the actual secret value with AES-256-GCM
-    const iv = forge.random.getBytesSync(12); // 12 bytes for GCM
-    const cipher = forge.cipher.createCipher('AES-GCM', sessionKey);
-    cipher.start({ iv: iv });
-    cipher.update(forge.util.createBuffer(value, 'utf8'));
-    cipher.finish();
-
-    const encryptedValue = cipher.output.getBytes();
-    const tag = (cipher.mode as any).tag.getBytes();
-
-    // Construct the sealed secret format:
-    // [2-byte key length][encrypted key][IV][ciphertext][auth tag]
-    const sessionKeyLength = encryptedSessionKey.length;
-    const lengthBytes =
-      String.fromCharCode((sessionKeyLength >> 8) & 0xff) +
-      String.fromCharCode(sessionKeyLength & 0xff);
-
-    const payload = lengthBytes + encryptedSessionKey + iv + encryptedValue + tag;
-
-    // Base64 encode the final payload
-    return Ok(Base64String(forge.util.encode64(payload)));
+    const { publicKey } = forge.pki.certificateFromPem(certificatePem);
+    const label = encryptionLabel(target.namespace, target.name, target.scope);
+    return Ok(
+      Object.fromEntries(
+        Object.entries(data).map(([key, value]) => [
+          key,
+          encryptValue(publicKey as forge.pki.rsa.PublicKey, value, label),
+        ])
+      )
+    );
   } catch (error) {
-    return Err(`Encryption failed: ${error}`);
+    return Err(`Encryption failed: ${errorMessage(error)}`);
   }
 }
 
-/**
- * Encrypt multiple key-value pairs for a SealedSecret
- *
- * @param publicKey RSA public key from the controller's certificate
- * @param keyValues Array of {key, value} pairs to encrypt (values are branded plaintext)
- * @param namespace The namespace
- * @param name The secret name
- * @param scope The encryption scope
- * @returns Result containing object mapping keys to encrypted values, or error message
- */
-export function encryptKeyValues(
-  publicKey: forge.pki.rsa.PublicKey,
-  keyValues: Array<{ key: string; value: PlaintextValue }>,
-  namespace: string,
-  name: string,
-  scope: SealedSecretScope
-): Result<Record<string, Base64String>, string> {
-  const encryptedData: Record<string, Base64String> = {};
-
-  for (const { key, value } of keyValues) {
-    const result = encryptValue(publicKey, value, namespace, name, key, scope);
-
-    if (result.ok === false) {
-      return Err(`Failed to encrypt key '${key}': ${result.error}`);
-    }
-
-    encryptedData[key] = result.value;
-  }
-
-  return Ok(encryptedData);
-}
-
-/**
- * Parse certificate and extract metadata
- *
- * Extracts validity dates, issuer/subject information, and calculates
- * expiration status and fingerprint.
- *
- * @param pemCert PEM-encoded certificate string (branded type)
- * @returns Result containing certificate information or error message
- */
-export function parseCertificateInfo(pemCert: PEMCertificate): Result<CertificateInfo, string> {
+export function parseCertificateInfo(pem: string): Result<CertificateInfo> {
   try {
-    const cert = forge.pki.certificateFromPem(pemCert);
-    const now = new Date();
-
-    // Extract validity dates
-    const validFrom = cert.validity.notBefore;
-    const validTo = cert.validity.notAfter;
-
-    // Calculate expiration status
-    const isExpired = now > validTo;
-    const daysUntilExpiry = Math.floor((validTo.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-
-    // Format issuer and subject
-    const formatDN = (attributes: forge.pki.CertificateField[]): string => {
-      return attributes.map(a => `${a.shortName}=${a.value}`).join(', ');
-    };
-
-    const issuer = formatDN(cert.issuer.attributes);
-    const subject = formatDN(cert.subject.attributes);
-
-    // Calculate SHA-256 fingerprint
-    const der = forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes();
+    const cert = forge.pki.certificateFromPem(pem);
+    const { notBefore, notAfter } = cert.validity;
+    const now = Date.now();
     const md = forge.md.sha256.create();
-    md.update(der);
+    md.update(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes());
     const fingerprint = md.digest().toHex().toUpperCase();
 
-    // Get serial number
-    const serialNumber = cert.serialNumber;
-
     return Ok({
-      validFrom,
-      validTo,
-      isExpired,
-      daysUntilExpiry,
-      issuer,
-      subject,
-      fingerprint,
-      serialNumber,
+      validFrom: notBefore,
+      validTo: notAfter,
+      isExpired: now > notAfter.getTime(),
+      daysUntilExpiry: Math.floor((notAfter.getTime() - now) / DAY_MS),
+      fingerprint: fingerprint.match(/../g)!.join(':'),
     });
   } catch (error) {
-    return Err(`Failed to parse certificate info: ${error}`);
+    return Err(`Not a valid certificate: ${errorMessage(error)}`);
   }
 }
 
-/**
- * Check if certificate will expire soon (within threshold)
- *
- * @param info Certificate information
- * @param daysThreshold Number of days to consider "expiring soon" (default: 30)
- * @returns true if certificate will expire within threshold days
- */
-export function isCertificateExpiringSoon(info: CertificateInfo, daysThreshold = 30): boolean {
-  return !info.isExpired && info.daysUntilExpiry <= daysThreshold;
+/** Whether a certificate that is still valid expires within the given number of days. */
+export function isCertificateExpiringSoon(info: CertificateInfo, days = 30): boolean {
+  return !info.isExpired && info.daysUntilExpiry <= days;
 }

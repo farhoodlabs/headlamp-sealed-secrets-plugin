@@ -1,183 +1,106 @@
-/**
- * Settings Page
- *
- * Configuration page for the Sealed Secrets plugin
- */
-
-import { SectionBox } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
-import { Box, Button, Divider, TextField, Typography } from '@mui/material';
-import { useSnackbar } from 'notistack';
+import { K8s, PluginSettingsDetailsProps } from '@kinvolk/headlamp-plugin/lib';
+import {
+  EmptyContent,
+  NameValueTable,
+  SectionBox,
+} from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import { Button, MenuItem, TextField, Typography } from '@mui/material';
 import React from 'react';
-import { getPluginConfig, savePluginConfig } from '../lib/controller';
-import { PluginConfig } from '../types';
+import { DEFAULT_CONFIG, PluginSettings, resolveConfig } from '../lib/config';
+import { isValidDnsLabel } from '../lib/validators';
+import { ControllerConfig } from '../types';
 import { ControllerStatus } from './ControllerStatus';
-import { VersionWarning } from './VersionWarning';
 
-interface PluginSettingsProps {
-  data?: { [key: string]: string | number | boolean };
-  onDataChange?: (data: { [key: string]: string | number | boolean }) => void;
-}
+const INVALID_NAME = 'Lowercase letters, digits and "-" only (at most 63 characters)';
+
+const FIELDS: { field: keyof ControllerConfig; label: string; help: string }[] = [
+  {
+    field: 'controllerName',
+    label: 'Controller service name',
+    help: 'Name of the Service of the Sealed Secrets controller',
+  },
+  {
+    field: 'controllerNamespace',
+    label: 'Controller namespace',
+    help: 'Namespace of that Service',
+  },
+];
 
 /**
- * Settings page component
+ * Settings page of the plugin.
+ *
+ * Headlamp holds the draft (`data`), and stores it when the user presses its Save button.
  */
-export function SettingsPage(props: PluginSettingsProps) {
-  const { data, onDataChange } = props;
-  const storedConfig = getPluginConfig();
-  const [config, setConfig] = React.useState<PluginConfig>({
-    controllerName: (data?.controllerName as string) ?? storedConfig.controllerName,
-    controllerNamespace: (data?.controllerNamespace as string) ?? storedConfig.controllerNamespace,
-    controllerPort: (data?.controllerPort as number) ?? storedConfig.controllerPort,
-  });
-  const { enqueueSnackbar } = useSnackbar();
+export function SettingsPage({ data, onDataChange }: PluginSettingsDetailsProps) {
+  const settings = data as PluginSettings | undefined;
+  const clusters = Object.keys(K8s.useClustersConf() ?? {});
+  const [selected, setSelected] = React.useState<string>();
+  const cluster = selected ?? clusters[0];
 
-  const handleSave = () => {
-    savePluginConfig(config);
-    onDataChange?.(config as unknown as { [key: string]: string | number | boolean });
-    enqueueSnackbar('Settings saved successfully', { variant: 'success' });
-  };
+  if (!cluster) return <EmptyContent>No clusters are configured.</EmptyContent>;
 
-  const handleReset = () => {
-    const defaultConfig: PluginConfig = {
-      controllerName: 'sealed-secrets-controller',
-      controllerNamespace: 'kube-system',
-      controllerPort: 8080,
-    };
-    setConfig(defaultConfig);
-  };
+  const saved = resolveConfig(settings, cluster);
+  const draft = { ...saved, ...settings?.clusters?.[cluster] };
+  const isValid = FIELDS.every(({ field }) => isValidDnsLabel(draft[field]));
+
+  function update(config: ControllerConfig) {
+    onDataChange?.({ ...settings, clusters: { ...settings?.clusters, [cluster]: config } });
+  }
 
   return (
-    <SectionBox title="Sealed Secrets Plugin Settings">
-      <Box p={3}>
-        <Typography variant="body1" paragraph id="settings-description">
-          Configure the connection to your Sealed Secrets controller. These settings are stored in
-          your browser's local storage.
-        </Typography>
-
-        {/* API Version Detection */}
-        <VersionWarning autoDetect showDetails />
-
-        {/* Controller Health Status */}
-        <Box
-          mb={3}
-          p={2}
-          bgcolor="background.paper"
-          borderRadius={1}
-          border={1}
-          borderColor="divider"
-          role="status"
-          aria-live="polite"
-        >
-          <Typography variant="subtitle2" gutterBottom id="controller-status-label">
-            Controller Status
-          </Typography>
-          <ControllerStatus autoRefresh showDetails />
-        </Box>
-
-        <Divider sx={{ mb: 3 }} role="separator" />
-
-        <form aria-labelledby="settings-form-title">
-          <Typography variant="h6" id="settings-form-title" sx={{ mb: 2 }} className="sr-only">
-            Controller Configuration
-          </Typography>
-
-          <TextField
-            fullWidth
-            label="Controller Name"
-            value={config.controllerName}
-            onChange={e => {
-              const newConfig = { ...config, controllerName: e.target.value };
-              setConfig(newConfig);
-              onDataChange?.(newConfig as unknown as { [key: string]: string | number | boolean });
-            }}
-            margin="normal"
-            helperText="Name of the sealed-secrets-controller deployment/service"
-            inputProps={{
-              'aria-label': 'Controller name',
-              'aria-describedby': 'controller-name-help',
-            }}
-            FormHelperTextProps={{
-              id: 'controller-name-help',
-            }}
-          />
-
-          <TextField
-            fullWidth
-            label="Controller Namespace"
-            value={config.controllerNamespace}
-            onChange={e => {
-              const newConfig = { ...config, controllerNamespace: e.target.value };
-              setConfig(newConfig);
-              onDataChange?.(newConfig as unknown as { [key: string]: string | number | boolean });
-            }}
-            margin="normal"
-            helperText="Namespace where the controller is installed"
-            inputProps={{
-              'aria-label': 'Controller namespace',
-              'aria-describedby': 'controller-namespace-help',
-            }}
-            FormHelperTextProps={{
-              id: 'controller-namespace-help',
-            }}
-          />
-
-          <TextField
-            fullWidth
-            label="Controller Port"
-            type="number"
-            value={config.controllerPort}
-            onChange={e => {
-              const newConfig = { ...config, controllerPort: parseInt(e.target.value, 10) };
-              setConfig(newConfig);
-              onDataChange?.(newConfig as unknown as { [key: string]: string | number | boolean });
-            }}
-            margin="normal"
-            helperText="HTTP port of the controller service"
-            inputProps={{
-              'aria-label': 'Controller port',
-              'aria-describedby': 'controller-port-help',
-              min: 1,
-              max: 65535,
-            }}
-            FormHelperTextProps={{
-              id: 'controller-port-help',
-            }}
-          />
-
-          <Box mt={3} display="flex" gap={2} role="group" aria-label="Settings actions">
-            <Button
-              variant="contained"
-              onClick={handleSave}
-              aria-label="Save configuration settings"
-            >
-              Save Settings
-            </Button>
-            <Button
-              variant="outlined"
-              onClick={handleReset}
-              aria-label="Reset settings to default values"
-            >
-              Reset to Defaults
-            </Button>
-          </Box>
-        </form>
-
-        <Box mt={4} p={2} bgcolor="info.light" borderRadius={1} role="note">
-          <Typography variant="h6" gutterBottom>
-            Default Values
-          </Typography>
-          <Typography variant="body2" component="dl">
-            <dt style={{ display: 'inline', fontWeight: 'bold' }}>Controller Name:</dt>{' '}
-            <dd style={{ display: 'inline', margin: 0 }}>sealed-secrets-controller</dd>
-            <br />
-            <dt style={{ display: 'inline', fontWeight: 'bold' }}>Controller Namespace:</dt>{' '}
-            <dd style={{ display: 'inline', margin: 0 }}>kube-system</dd>
-            <br />
-            <dt style={{ display: 'inline', fontWeight: 'bold' }}>Controller Port:</dt>{' '}
-            <dd style={{ display: 'inline', margin: 0 }}>8080</dd>
-          </Typography>
-        </Box>
-      </Box>
+    <SectionBox title="Sealed Secrets Controller">
+      <Typography paragraph color="text.secondary">
+        Where the plugin finds the Sealed Secrets controller. This is saved in your browser,
+        separately for every cluster.
+      </Typography>
+      <NameValueTable
+        rows={[
+          {
+            name: 'Cluster',
+            value: (
+              <TextField
+                select
+                fullWidth
+                size="small"
+                value={cluster}
+                onChange={event => setSelected(event.target.value)}
+                inputProps={{ 'aria-label': 'Cluster' }}
+              >
+                {clusters.map(name => (
+                  <MenuItem key={name} value={name}>
+                    {name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            ),
+          },
+          ...FIELDS.map(({ field, label, help }) => ({
+            name: label,
+            value: (
+              <TextField
+                fullWidth
+                size="small"
+                value={draft[field]}
+                onChange={event => update({ ...draft, [field]: event.target.value.trim() })}
+                error={!isValidDnsLabel(draft[field])}
+                helperText={isValidDnsLabel(draft[field]) ? help : INVALID_NAME}
+                inputProps={{ 'aria-label': label }}
+              />
+            ),
+          })),
+          {
+            name: 'Status',
+            value: isValid ? (
+              <ControllerStatus cluster={cluster} config={draft} />
+            ) : (
+              'Invalid settings are not used'
+            ),
+          },
+        ]}
+      />
+      <Button onClick={() => update(DEFAULT_CONFIG)} sx={{ mt: 2 }}>
+        Reset to defaults
+      </Button>
     </SectionBox>
   );
 }

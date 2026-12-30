@@ -1,207 +1,160 @@
 /**
- * Sealed Secrets Controller API helpers
+ * Access to the Sealed Secrets controller and its sealing keys
  *
- * Utilities for interacting with the sealed-secrets-controller HTTP API
- * via the Kubernetes API proxy.
+ * Everything goes through Headlamp's ApiProxy, which adds the cluster prefix and the
+ * user's credentials. A plain fetch() of an API path never reaches the cluster:
+ * Headlamp answers it with its own index.html and status 200.
  */
 
-import { AsyncResult, Err, Ok, PEMCertificate, PluginConfig, tryCatchAsync } from '../types';
-import { retryWithBackoff } from './retry';
+import { ApiProxy, K8s } from '@kinvolk/headlamp-plugin/lib';
+import {
+  AsyncResult,
+  ControllerCertificate,
+  ControllerConfig,
+  Err,
+  Ok,
+  SealedSecretInterface,
+} from '../types';
+import { parseCertificateInfo } from './crypto';
+import { errorMessage } from './errors';
+import { SEALED_SECRET_API_VERSION } from './SealedSecretCRD';
 
-/**
- * Controller health status information
- */
-export interface ControllerHealthStatus {
-  /** Whether the controller is healthy and responding */
-  healthy: boolean;
-  /** Whether the controller is reachable */
-  reachable: boolean;
-  /** Controller version if available */
-  version?: string;
-  /** Response latency in milliseconds */
-  latencyMs?: number;
-  /** Error message if not healthy */
-  error?: string;
+export type ControllerHealth =
+  | { healthy: true; latencyMs: number }
+  | { healthy: false; error: string };
+
+export interface SealingKey {
+  name: string;
+  created: string;
+  /** The newest active key, which the controller seals with */
+  isCurrent: boolean;
+  compromised: boolean;
 }
 
-/**
- * Build the controller proxy URL
- */
-function getControllerProxyURL(config: PluginConfig, path: string): string {
-  const { controllerNamespace, controllerName, controllerPort } = config;
-  return `/api/v1/namespaces/${controllerNamespace}/services/http:${controllerName}:${controllerPort}/proxy${path}`;
-}
+const SEALING_KEY_LABEL = 'sealedsecrets.bitnami.com/sealed-secrets-key';
+const CONTROLLER_TIMEOUT_MS = 5000;
 
 /**
- * Fetch the controller's public certificate (internal, no retry)
+ * Send a request to the controller through the API server's service proxy.
+ *
+ * Like kubeseal, addresses the port by its name. The Role that ships with Sealed
+ * Secrets lets every authenticated user proxy to `http:<service>:<port name>`, but not
+ * to a port number.
  */
-async function fetchPublicCertificateOnce(
-  config: PluginConfig
-): AsyncResult<PEMCertificate, string> {
-  const url = getControllerProxyURL(config, '/v1/cert.pem');
-
-  const result = await tryCatchAsync(async () => {
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch certificate: ${response.status} ${response.statusText}`);
-    }
-    return PEMCertificate(await response.text());
+async function controllerRequest(
+  cluster: string,
+  config: ControllerConfig,
+  path: string,
+  params: { method?: string; body?: string; headers?: Record<string, string> } = {}
+): Promise<Response> {
+  const services = `/api/v1/namespaces/${encodeURIComponent(config.controllerNamespace)}/services`;
+  const name = encodeURIComponent(config.controllerName);
+  const service = await ApiProxy.clusterRequest(`${services}/${name}`, {
+    cluster,
+    timeout: CONTROLLER_TIMEOUT_MS,
   });
-
-  if (result.ok === false) {
-    return Err(`Unable to fetch controller certificate: ${result.error.message}`);
-  }
-
-  return result;
-}
-
-/**
- * Fetch the controller's public certificate with retry logic
- *
- * Automatically retries on network errors with exponential backoff:
- * - Max 3 attempts
- * - Initial delay: 1s
- * - Max delay: 10s
- * - Exponential backoff with jitter
- *
- * @param config Plugin configuration
- * @returns Result containing PEM-encoded certificate (branded type) or error message
- */
-export async function fetchPublicCertificate(
-  config: PluginConfig
-): AsyncResult<PEMCertificate, string> {
-  return retryWithBackoff(() => fetchPublicCertificateOnce(config), {
-    maxAttempts: 3,
-    initialDelayMs: 1000,
-    maxDelayMs: 10000,
+  const port = encodeURIComponent(service?.spec?.ports?.[0]?.name ?? '');
+  return ApiProxy.clusterRequest(`${services}/http:${name}:${port}/proxy${path}`, {
+    cluster,
+    isJSON: false,
+    timeout: CONTROLLER_TIMEOUT_MS,
+    ...params,
   });
 }
 
-/**
- * Rotate (re-encrypt) a SealedSecret with the current active key
- *
- * @param config Plugin configuration
- * @param sealedSecretYaml YAML or JSON of the SealedSecret
- * @returns Result containing the re-encrypted SealedSecret or error message
- */
-export async function rotateSealedSecret(
-  config: PluginConfig,
-  sealedSecretYaml: string
-): AsyncResult<string, string> {
-  const url = getControllerProxyURL(config, '/v1/rotate');
-
-  const result = await tryCatchAsync(async () => {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: sealedSecretYaml,
-    });
-
-    if (!response.ok) {
-      throw new Error(`Rotation failed: ${response.status} ${response.statusText}`);
-    }
-
-    return await response.text();
-  });
-
-  if (result.ok === false) {
-    return Err(`Unable to rotate SealedSecret: ${result.error.message}`);
-  }
-
-  return result;
-}
-
-/**
- * Get plugin configuration from localStorage
- */
-export function getPluginConfig(): PluginConfig {
-  const stored = localStorage.getItem('sealed-secrets-plugin-config');
-  if (stored) {
-    try {
-      return JSON.parse(stored);
-    } catch {
-      // Fall through to default
-    }
-  }
-
-  // Return default config
-  return {
-    controllerName: 'sealed-secrets-controller',
-    controllerNamespace: 'kube-system',
-    controllerPort: 8080,
-  };
-}
-
-/**
- * Save plugin configuration to localStorage
- */
-export function savePluginConfig(config: PluginConfig): void {
-  localStorage.setItem('sealed-secrets-plugin-config', JSON.stringify(config));
-}
-
-/**
- * Check controller health and reachability
- *
- * Attempts to reach the controller's health endpoint (/healthz) with a 5-second timeout.
- * Returns health status including latency and version information if available.
- *
- * @param config Plugin configuration
- * @returns Result containing health status (never fails - returns status even if unreachable)
- */
-export async function checkControllerHealth(
-  config: PluginConfig
-): AsyncResult<ControllerHealthStatus, string> {
-  const startTime = Date.now();
-
+/** Fetch the public certificate the controller currently seals with. */
+export async function fetchCertificate(
+  cluster: string,
+  config: ControllerConfig
+): AsyncResult<ControllerCertificate> {
   try {
-    const url = getControllerProxyURL(config, '/healthz');
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5s timeout
+    const response = await controllerRequest(cluster, config, '/v1/cert.pem');
+    const pem = await response.text();
+    const info = parseCertificateInfo(pem);
+    return info.ok ? Ok({ pem, info: info.value }) : info;
+  } catch (error) {
+    return Err(errorMessage(error));
+  }
+}
 
-    const response = await fetch(url, {
-      method: 'GET',
-      signal: controller.signal,
+export async function checkControllerHealth(
+  cluster: string,
+  config: ControllerConfig
+): Promise<ControllerHealth> {
+  const start = Date.now();
+  try {
+    const response = await controllerRequest(cluster, config, '/healthz');
+    const body = (await response.text()).trim();
+    return body === 'ok'
+      ? { healthy: true, latencyMs: Date.now() - start }
+      : { healthy: false, error: 'The service did not answer like a Sealed Secrets controller' };
+  } catch (error) {
+    return { healthy: false, error: errorMessage(error) };
+  }
+}
+
+/**
+ * Let the controller re-encrypt a SealedSecret with its current key.
+ *
+ * @returns the new `encryptedData`. The resource in the cluster is not changed.
+ */
+export async function reencrypt(
+  cluster: string,
+  config: ControllerConfig,
+  sealedSecret: SealedSecretInterface
+): AsyncResult<Record<string, string>> {
+  const { name, namespace, annotations } = sealedSecret.metadata;
+  try {
+    const response = await controllerRequest(cluster, config, '/v1/rotate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        apiVersion: SEALED_SECRET_API_VERSION,
+        kind: 'SealedSecret',
+        metadata: { name, namespace, annotations },
+        spec: sealedSecret.spec,
+      }),
     });
+    const rotated: Partial<SealedSecretInterface> = await response.json();
+    const encryptedData = rotated.spec?.encryptedData;
+    if (!encryptedData) return Err('The controller did not return a SealedSecret');
+    return Ok(encryptedData);
+  } catch (error) {
+    return Err(errorMessage(error));
+  }
+}
 
-    clearTimeout(timeoutId);
-    const latencyMs = Date.now() - startTime;
-
-    if (!response.ok) {
-      return Ok({
-        healthy: false,
-        reachable: true,
-        latencyMs,
-        error: `HTTP ${response.status}: ${response.statusText}`,
-      });
-    }
-
-    // Try to get version from headers
-    const version = response.headers.get('X-Controller-Version') || undefined;
-
-    return Ok({
-      healthy: true,
-      reachable: true,
-      version,
-      latencyMs,
-    });
-  } catch (error: unknown) {
-    const latencyMs = Date.now() - startTime;
-
-    // Determine error type
-    let errorMessage = 'Controller unreachable';
-    if (error instanceof Error && error.name === 'AbortError') {
-      errorMessage = 'Request timed out after 5 seconds';
-    } else if (error instanceof Error) {
-      errorMessage = error.message;
-    }
-
-    return Ok({
-      healthy: false,
-      reachable: false,
-      latencyMs,
-      error: errorMessage,
-    });
+/**
+ * List the controller's sealing keys, newest first.
+ *
+ * Sealing keys are Secrets that contain the private key for every SealedSecret in the
+ * cluster. Only their metadata is requested, so that the private keys never reach the
+ * browser.
+ */
+export async function listSealingKeys(
+  cluster: string,
+  namespace: string
+): AsyncResult<SealingKey[]> {
+  try {
+    const list: { items?: { metadata: K8s.cluster.KubeMetadata }[] } =
+      await ApiProxy.clusterRequest(
+        `/api/v1/namespaces/${encodeURIComponent(namespace)}/secrets`,
+        {
+          cluster,
+          headers: { Accept: 'application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1' },
+        },
+        { labelSelector: SEALING_KEY_LABEL }
+      );
+    const keys = (list.items ?? [])
+      .map(({ metadata }) => ({
+        name: metadata.name,
+        created: metadata.creationTimestamp,
+        compromised: metadata.labels?.[SEALING_KEY_LABEL] === 'compromised',
+      }))
+      .sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+    const current = keys.find(key => !key.compromised);
+    return Ok(keys.map(key => ({ ...key, isCurrent: key === current })));
+  } catch (error) {
+    return Err(errorMessage(error));
   }
 }

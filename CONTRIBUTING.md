@@ -70,7 +70,7 @@ Also ensure:
 
 1. Move the entries under "Unreleased" in `CHANGELOG.md` to the new version, and describe it under `changes` in `artifacthub-pkg.yml`. The workflow publishes that changelog section verbatim. Preview it with `node scripts/release-notes.mjs 1.1.1` using your version. Use only synthetic samples and links to reviewed public content.
 2. Run the **Release** workflow with the version. It builds a candidate branch with the new version, archive URL and checksum. Only after CI, smoke tests, dependency audit and topology checks pass for that commit does it publish the tag and archive.
-3. Open the version PR linked in the workflow summary after publication. Promotion Gate runs only for `release/vX.Y.Z` branches targeting `main`. It verifies successful CI and topology dispatches for the head commit, the release tag, package identity, public archive URL, downloaded checksum and packaged manifest. Wait for all checks before merging. Artifact Hub indexes the metadata from `main`.
+3. Open the version PR linked in the workflow summary after publication. Promotion Gate runs only for `release/vX.Y.Z` branches targeting `main`. It verifies successful CI and topology dispatches for the head commit, the release tag, package identity, public archive URL, downloaded checksum and packaged manifest. The required `topology-hygiene` check blocks merging a release PR if verification fails, is cancelled or is skipped. Candidate dispatches and ordinary PRs still run the topology scan independently. Wait for all checks before merging. Artifact Hub indexes the metadata from `main`.
 
 ## Development tools
 

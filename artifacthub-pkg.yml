@@ -1,9 +1,9 @@
 # Artifact Hub package metadata file
 # https://github.com/artifacthub/hub/blob/master/docs/metadata/artifacthub-pkg.yml
-version: "1.1.0"
+version: "1.1.1"
 name: headlamp-sealed-secrets
 displayName: Sealed Secrets
-createdAt: "2026-12-30T12:59:00Z"
+createdAt: "2026-12-30T14:34:06Z"
 description: Create and manage Bitnami Sealed Secrets in Headlamp, encrypted in your browser
 license: Apache-2.0
 homeURL: https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin
@@ -15,8 +15,8 @@ keywords:
   - encryption
   - security
 annotations:
-  headlamp/plugin/archive-url: "https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin/releases/download/v1.1.0/sealed-secrets-1.1.0.tar.gz"
-  headlamp/plugin/archive-checksum: "sha256:c67e79a733b6fe9206b860e2e2837bdf03693caacaaa5246c3196bfb71f96d66"
+  headlamp/plugin/archive-url: "https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin/releases/download/v1.1.1/sealed-secrets-1.1.1.tar.gz"
+  headlamp/plugin/archive-checksum: "sha256:d9d9b359ee0544d9ba54646da7d7a8024fff3b185167e1489487ba1c2f508988"
   headlamp/plugin/version-compat: ">=0.42.0"
   headlamp/plugin/distro-compat: "desktop,in-cluster,web,docker-desktop"
 links:

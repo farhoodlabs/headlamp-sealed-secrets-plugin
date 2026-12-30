@@ -54,7 +54,7 @@ describe('CreateDialog', () => {
   it('requires a single target and sends no requests in a multi-cluster view', async () => {
     const requests = fakeCluster(cluster);
     renderInHeadlamp(<CreateDialog onClose={vi.fn()} />, { clusters: 'a+b' });
-    expect(screen.getByText(/Select a single cluster/)).toBeVisible();
+    expect(await screen.findByText(/Select a single cluster/)).toBeVisible();
     expect(requests).toHaveLength(0);
   });
 

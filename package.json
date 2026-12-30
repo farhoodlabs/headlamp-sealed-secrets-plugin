@@ -18,6 +18,7 @@
   "author": "farhoodlabs",
   "license": "Apache-2.0",
   "headlamp": {
+    "i18n": ["es"],
     "extraDist": {
       "LICENSE": "LICENSE",
       "README.md": "README.md"

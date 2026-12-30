@@ -64,6 +64,7 @@ export function fakeCluster(handlers: Record<string, Handler>): FakeRequest[] {
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
+      if (url.pathname.endsWith('/translation.json')) return toResponse({});
       const target = url.pathname.split('/')[2];
       if (![CLUSTER, 'a', 'b'].includes(target)) return new Response(INDEX_HTML);
       const prefix = `/clusters/${target}/`;

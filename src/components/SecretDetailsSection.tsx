@@ -1,6 +1,7 @@
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import { Link, NameValueTable, SectionBox } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React from 'react';
+import { useMessages } from '../hooks/useMessages';
 import { DETAILS_ROUTE, formatScope, SealedSecret } from '../lib/SealedSecretCRD';
 import { SyncStatusLabel } from './SyncStatusLabel';
 
@@ -12,6 +13,7 @@ interface OwnerSectionProps {
 }
 
 function OwnerSection({ name, namespace, cluster, uid }: OwnerSectionProps) {
+  const t = useMessages();
   const [sealedSecret, error] = SealedSecret.useGet(name, namespace, { cluster });
 
   if (!sealedSecret || !uid || sealedSecret.metadata.uid !== uid) {
@@ -29,7 +31,7 @@ function OwnerSection({ name, namespace, cluster, uid }: OwnerSectionProps) {
       <NameValueTable
         rows={[
           {
-            name: 'Managed by',
+            name: t('Managed by'),
             value: (
               <Link routeName={DETAILS_ROUTE} params={{ namespace, name }} activeCluster={cluster}>
                 {name}
@@ -37,12 +39,12 @@ function OwnerSection({ name, namespace, cluster, uid }: OwnerSectionProps) {
             ),
           },
           {
-            name: 'Scope',
+            name: t('Scope'),
             hide: !sealedSecret,
-            value: sealedSecret && formatScope(sealedSecret.scope),
+            value: sealedSecret && t(formatScope(sealedSecret.scope)),
           },
           {
-            name: 'Sync Status',
+            name: t('Sync Status'),
             hide: !sealedSecret,
             value: sealedSecret && <SyncStatusLabel status={sealedSecret.syncStatus} />,
           },

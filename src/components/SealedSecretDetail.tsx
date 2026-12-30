@@ -12,6 +12,7 @@ import { Button } from '@mui/material';
 import React from 'react';
 import { useParams } from 'react-router-dom';
 import { useAsyncResult } from '../hooks/useAsyncResult';
+import { useMessages } from '../hooks/useMessages';
 import { errorMessage, errorStatus } from '../lib/errors';
 import { Association, association } from '../lib/ownership';
 import { formatScope, SealedSecret } from '../lib/SealedSecretCRD';
@@ -22,28 +23,29 @@ import { SecretValueDialog } from './SecretValueDialog';
 import { SyncStatusLabel } from './SyncStatusLabel';
 
 function EncryptedDataSection({ item, canShow }: { item: SealedSecret; canShow: boolean }) {
+  const t = useMessages();
   const [shownKey, setShownKey] = React.useState<string | null>(null);
 
   return (
-    <SectionBox title="Encrypted Data">
+    <SectionBox title={t('Encrypted Data')}>
       <SimpleTable
         data={Object.entries(item.spec.encryptedData ?? {})}
         columns={[
-          { label: 'Key', getter: ([key]) => key },
+          { label: t('Key'), getter: ([key]) => key },
           {
-            label: 'Encrypted Value',
+            label: t('Encrypted Value'),
             getter: ([, value]) => (value.length > 40 ? `${value.slice(0, 40)}…` : value),
           },
           {
-            label: 'Actions',
+            label: t('Actions'),
             getter: ([key]) =>
               canShow && (
                 <Button
                   size="small"
                   onClick={() => setShownKey(key)}
-                  aria-label={`Show value of ${key}`}
+                  aria-label={t('Show value of {{key}}', { key })}
                 >
-                  Show value
+                  {t('Show value')}
                 </Button>
               ),
           },
@@ -64,6 +66,7 @@ function EncryptedDataSection({ item, canShow }: { item: SealedSecret; canShow: 
 /** A successful metadata GET authorizes this exact name, namespace and cluster.
  * No broad permission review or full Secret read is needed to display the action. */
 function SecretSections({ item }: { item: SealedSecret }) {
+  const t = useMessages();
   const name = item.getName();
   const namespace = item.getNamespace() ?? '';
   const { cluster } = item;
@@ -94,15 +97,19 @@ function SecretSections({ item }: { item: SealedSecret }) {
       <EncryptedDataSection item={item} canShow={secret === 'owned'} />
       <TemplateSection item={item} />
       {(secret || error) && (
-        <SectionBox title="Resulting Secret">
+        <SectionBox title={t('Resulting Secret')}>
           <NameValueTable
             rows={[
               {
-                name: 'Status',
+                name: t('Status'),
                 value: (
                   <>
-                    {secret === 'owned' && <StatusLabel status="success">Exists</StatusLabel>}
-                    {secret === 'missing' && <StatusLabel status="">Not created yet</StatusLabel>}
+                    {secret === 'owned' && (
+                      <StatusLabel status="success">{t('Exists')}</StatusLabel>
+                    )}
+                    {secret === 'missing' && (
+                      <StatusLabel status="">{t('Not created yet')}</StatusLabel>
+                    )}
                     {secret === 'foreign' && (
                       <StatusLabel status="warning">
                         Exists, but is not managed by this SealedSecret
@@ -112,7 +119,7 @@ function SecretSections({ item }: { item: SealedSecret }) {
                       <StatusLabel status="">Independent Secret, ownership not assumed</StatusLabel>
                     )}
                     {secret === 'unverified' && (
-                      <StatusLabel status="warning">Owner could not be verified</StatusLabel>
+                      <StatusLabel status="warning">{t('Owner could not be verified')}</StatusLabel>
                     )}
                     {error}
                   </>
@@ -128,9 +135,9 @@ function SecretSections({ item }: { item: SealedSecret }) {
                 ),
               },
               {
-                name: 'On deletion',
+                name: t('On deletion'),
                 hide: secret !== 'owned',
-                value: 'Deleted together with this SealedSecret',
+                value: t('Deleted together with this SealedSecret'),
               },
             ]}
           />
@@ -141,19 +148,20 @@ function SecretSections({ item }: { item: SealedSecret }) {
 }
 
 function TemplateSection({ item }: { item: SealedSecret }) {
+  const t = useMessages();
   const { type, metadata } = item.spec.template ?? {};
   return (
-    <SectionBox title="Secret Template">
+    <SectionBox title={t('Secret Template')}>
       <NameValueTable
         rows={[
-          { name: 'Type', value: type || 'Opaque' },
+          { name: t('Type'), value: type || 'Opaque' },
           {
-            name: 'Labels',
+            name: t('Labels'),
             hide: !metadata?.labels,
             value: <MetadataDictGrid dict={metadata?.labels ?? {}} />,
           },
           {
-            name: 'Annotations',
+            name: t('Annotations'),
             hide: !metadata?.annotations,
             value: <MetadataDictGrid dict={metadata?.annotations ?? {}} />,
           },
@@ -164,6 +172,7 @@ function TemplateSection({ item }: { item: SealedSecret }) {
 }
 
 export function SealedSecretDetail() {
+  const t = useMessages();
   const { namespace, name } = useParams<{ namespace: string; name: string }>();
 
   return (
@@ -178,10 +187,10 @@ export function SealedSecretDetail() {
         }
         extraInfo={item =>
           item && [
-            { name: 'Scope', value: formatScope(item.scope) },
-            { name: 'Sync Status', value: <SyncStatusLabel status={item.syncStatus} /> },
+            { name: t('Scope'), value: t(formatScope(item.scope)) },
+            { name: t('Sync Status'), value: <SyncStatusLabel status={item.syncStatus} /> },
             {
-              name: 'Status Message',
+              name: t('Status Message'),
               value: item.syncCondition?.message,
               hide: !item.syncCondition?.message,
             },

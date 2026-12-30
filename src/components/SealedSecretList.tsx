@@ -1,19 +1,21 @@
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import { ActionButton, ResourceListView } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React from 'react';
+import { useMessages } from '../hooks/useMessages';
 import { formatScope, SealedSecret } from '../lib/SealedSecretCRD';
 import { CreateDialog } from './CreateDialog';
 import { RequireSealedSecrets } from './RequireSealedSecrets';
 import { SyncStatusLabel } from './SyncStatusLabel';
 
 function CreateSealedSecretButton() {
+  const t = useMessages();
   const [open, setOpen] = React.useState(false);
 
   return (
     <>
       <ActionButton
         color="primary"
-        description="Create Sealed Secret"
+        description={t('Create Sealed Secret')}
         icon="mdi:plus-circle"
         onClick={() => setOpen(true)}
       />
@@ -24,6 +26,7 @@ function CreateSealedSecretButton() {
 }
 
 export function SealedSecretList() {
+  const t = useMessages();
   const clusters = K8s.useSelectedClusters();
   // ResourceListView handles individual cluster failures, including missing CRDs.
   const list = (
@@ -40,19 +43,19 @@ export function SealedSecretList() {
         'cluster',
         {
           id: 'keys',
-          label: 'Encrypted Keys',
+          label: t('Encrypted Keys'),
           gridTemplate: 'min-content',
           getValue: item => item.encryptedKeys.length,
         },
         {
           id: 'scope',
-          label: 'Scope',
+          label: t('Scope'),
           filterVariant: 'multi-select',
-          getValue: item => formatScope(item.scope),
+          getValue: item => t(formatScope(item.scope)),
         },
         {
           id: 'sync-status',
-          label: 'Sync Status',
+          label: t('Sync Status'),
           filterVariant: 'multi-select',
           getValue: item => item.syncStatus,
           render: item => <SyncStatusLabel status={item.syncStatus} />,

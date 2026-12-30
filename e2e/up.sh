@@ -22,6 +22,7 @@ mkdir -m 700 "$WORK"
 trap 'e2e/down.sh' ERR
 mkdir -p "$WORK/plugins/sealed-secrets"
 cp dist/main.js package.json "$WORK/plugins/sealed-secrets/"
+cp -R dist/locales "$WORK/plugins/sealed-secrets/"
 
 kind create cluster --name "$CLUSTER" --kubeconfig "$WORK/kubeconfig"
 export KUBECONFIG=$WORK/kubeconfig

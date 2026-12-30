@@ -5,6 +5,7 @@ import {
 } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import { useSnackbar } from 'notistack';
 import React from 'react';
+import { useMessages } from '../hooks/useMessages';
 import { getControllerConfig } from '../lib/config';
 import { reencrypt } from '../lib/controller';
 import { errorMessage } from '../lib/errors';
@@ -12,6 +13,7 @@ import { SealedSecret } from '../lib/SealedSecretCRD';
 
 /** Re-encrypts a SealedSecret with the controller's current key and saves the result. */
 export function ReencryptButton({ item }: { item: SealedSecret }) {
+  const t = useMessages();
   const [confirming, setConfirming] = React.useState(false);
   const [running, setRunning] = React.useState(false);
   const { enqueueSnackbar } = useSnackbar();
@@ -40,17 +42,17 @@ export function ReencryptButton({ item }: { item: SealedSecret }) {
   return (
     <AuthVisible item={item} authVerb="update">
       <ActionButton
-        description="Re-encrypt"
-        longDescription="Re-encrypt with the current sealing key"
+        description={t('Re-encrypt')}
+        longDescription={t('Re-encrypt with the current sealing key')}
         icon="mdi:lock-reset"
         onClick={() => setConfirming(true)}
         iconButtonProps={{ disabled: running }}
       />
       <ConfirmDialog
         open={confirming}
-        title="Re-encrypt SealedSecret"
+        title={t('Re-encrypt SealedSecret')}
         description="The controller encrypts the values again with its current sealing key, and the SealedSecret in the cluster is updated. The values do not change. If the SealedSecret is managed from a Git repository, update it there as well, or the next sync restores the old version."
-        confirmLabel="Re-encrypt"
+        confirmLabel={t('Re-encrypt')}
         handleClose={() => setConfirming(false)}
         onConfirm={handleConfirm}
       />

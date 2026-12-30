@@ -12,6 +12,7 @@ import { Typography } from '@mui/material';
 import React from 'react';
 import { useAsyncResult } from '../hooks/useAsyncResult';
 import { useControllerConfig } from '../hooks/useControllerConfig';
+import { useMessages } from '../hooks/useMessages';
 import { fetchCertificate, listSealingKeys, SealingKey } from '../lib/controller';
 import { CertificateSummary } from './CertificateSummary';
 import { ControllerStatus } from './ControllerStatus';
@@ -26,9 +27,11 @@ function downloadCertificate(pem: string) {
 }
 
 function KeyStatus({ sealingKey }: { sealingKey: SealingKey }) {
+  const t = useMessages();
   if (sealingKey.label === 'compromised')
-    return <StatusLabel status="error">Compromised</StatusLabel>;
-  if (sealingKey.label === 'active') return <StatusLabel status="success">Active</StatusLabel>;
+    return <StatusLabel status="error">{t('Compromised')}</StatusLabel>;
+  if (sealingKey.label === 'active')
+    return <StatusLabel status="success">{t('Active')}</StatusLabel>;
   return <StatusLabel status="">{sealingKey.label || 'Unknown'}</StatusLabel>;
 }
 
@@ -44,6 +47,7 @@ export function SealingKeysView() {
 }
 
 function ClusterKeys({ cluster }: { cluster: string }) {
+  const t = useMessages();
   const { config } = useControllerConfig(cluster);
   const { value: certificate, error: certificateError } = useAsyncResult(
     React.useCallback(() => fetchCertificate(cluster, config), [cluster, config])
@@ -58,7 +62,7 @@ function ClusterKeys({ cluster }: { cluster: string }) {
   return (
     <>
       <SectionBox
-        title="Sealing Certificate"
+        title={t('Sealing Certificate')}
         headerProps={{
           actions: [
             <ControllerStatus key="status" cluster={cluster} config={config} />,
@@ -66,7 +70,7 @@ function ClusterKeys({ cluster }: { cluster: string }) {
               ? [
                   <ActionButton
                     key="download"
-                    description="Download Certificate"
+                    description={t('Download Certificate')}
                     longDescription="Download the public certificate, for example to use it with kubeseal --cert"
                     icon="mdi:download"
                     onClick={() => downloadCertificate(certificate.pem)}
@@ -77,7 +81,7 @@ function ClusterKeys({ cluster }: { cluster: string }) {
         }}
       >
         <Typography>
-          Cluster: {cluster} · {config.controllerNamespace}/{config.controllerName}
+          {t('Cluster')}: {cluster} · {config.controllerNamespace}/{config.controllerName}
         </Typography>
         {certificate && <CertificateSummary info={certificate.info} />}
         {certificateError && (
@@ -85,11 +89,13 @@ function ClusterKeys({ cluster }: { cluster: string }) {
             {`Failed to fetch the certificate from ${config.controllerNamespace}/${config.controllerName}: ${certificateError}. The location of the controller can be changed in the settings of this plugin.`}
           </EmptyContent>
         )}
-        {!certificate && !certificateError && <Loader title="Loading certificate" />}
+        {!certificate && !certificateError && <Loader title={t('Loading certificate')} />}
       </SectionBox>
 
-      <SectionBox title="Sealing Keys">
-        <Typography>Cluster: {cluster}</Typography>
+      <SectionBox title={t('Sealing Keys')}>
+        <Typography>
+          {t('Cluster')}: {cluster}
+        </Typography>
         <Typography variant="body2">
           Multiple keys can be active. The controller supplies the current certificate above.
         </Typography>
@@ -97,13 +103,13 @@ function ClusterKeys({ cluster }: { cluster: string }) {
           <SimpleTable
             data={keys}
             columns={[
-              { label: 'Name', getter: (key: SealingKey) => key.name },
+              { label: t('Name'), getter: (key: SealingKey) => key.name },
               {
-                label: 'Status',
+                label: t('Status'),
                 getter: (key: SealingKey) => <KeyStatus sealingKey={key} />,
               },
               {
-                label: 'Age',
+                label: t('Age'),
                 getter: (key: SealingKey) => <DateLabel date={key.created} format="mini" />,
               },
             ]}

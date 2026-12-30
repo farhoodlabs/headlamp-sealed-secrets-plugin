@@ -31,9 +31,13 @@ install: |
 
   **Headlamp desktop:** open the Plugin Catalog, search for "Sealed Secrets" and install it.
 
-  **Headlamp in a cluster:** add the plugin to the values of the Headlamp Helm chart:
+  **Headlamp in a cluster** uses the plugin list in the Headlamp Helm chart values.
+
+  Keep all existing plugins in the list. On newer charts such as v0.47, `pluginsManager.config` takes precedence over `configContent`. If you use structured configuration, append the entry to `pluginsManager.config.plugins` there. The example below also works on v0.42. Enable watching as shown or restart Headlamp after installation. Reload the browser and verify the loaded `sealed-secrets` version under **Settings → Plugins**.
 
   ```yaml
+  config:
+    watchPlugins: true
   pluginsManager:
     enabled: true
     configContent: |
@@ -45,19 +49,13 @@ install: |
   If your controller is not the Service `sealed-secrets-controller` in `kube-system`, set its location under **Settings → Plugins → sealed-secrets**.
 changes:
   - kind: fixed
-    description: SealedSecrets created with the plugin can be decrypted by the controller. Create those made with earlier versions again
+    description: Keep Create and certificates tied to one cluster and reject incomplete file reads or rotation responses
   - kind: fixed
-    description: Permission checks, controller status and certificate come from the cluster, so creating, re-encrypting and deleting works
+    description: Verify Secret ownership, honor named grants and report active keys and pending status accurately
   - kind: fixed
-    description: Opening a SealedSecret no longer crashes the page
-  - kind: fixed
-    description: The Sealing Keys page and the namespace filter work
-  - kind: added
-    description: Secret types, values from files, search and sorting, settings for every cluster
+    description: Preserve valid settings, validate typed Secrets and keep leading UTF-8 byte order marks
   - kind: changed
-    description: Requires Headlamp v0.42 or later
-  - kind: security
-    description: Sealing keys are listed without their private keys, and values are hidden until revealed
+    description: Check release candidates before publication and clarify Helm installation, scopes and CI usage
 maintainers:
   - name: farhoodlabs
     email: farhoodlabs@users.noreply.github.com

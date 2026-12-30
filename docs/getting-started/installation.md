@@ -13,16 +13,19 @@
 
 ## Headlamp in a cluster
 
-Let the plugin manager of the [Headlamp Helm chart](https://headlamp.dev/docs/latest/installation/in-cluster/) install the plugin from ArtifactHub:
+Let the plugin manager of the [Headlamp Helm chart](https://headlamp.dev/docs/latest/installation/in-cluster/) install the plugin from ArtifactHub.
+
+Keep all existing plugins in the list. On newer charts such as v0.47, `pluginsManager.config` takes precedence over `configContent`. If you use structured configuration, append the entry to `pluginsManager.config.plugins` there. The example below also works on v0.42. Enable watching as shown or restart Headlamp after installation. Reload the browser and verify the loaded `sealed-secrets` version under **Settings → Plugins**.
 
 ```yaml
+config:
+  watchPlugins: true
 pluginsManager:
   enabled: true
   configContent: |
     plugins:
       - name: headlamp-sealed-secrets
         source: https://artifacthub.io/packages/headlamp/headlamp-sealed-secrets/headlamp-sealed-secrets
-        # version: 1.1.0   # optional, the latest version is the default
 ```
 
 ## Check the installation

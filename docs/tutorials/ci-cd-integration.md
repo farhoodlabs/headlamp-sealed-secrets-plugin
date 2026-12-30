@@ -1,464 +1,91 @@
-# CI/CD Integration Tutorial
+# Seal values in CI
 
-Learn how to automate sealed secret creation in your CI/CD pipelines.
+Use a trusted runner with Bash, kubectl and [kubeseal](https://github.com/bitnami-labs/sealed-secrets/releases) installed at reviewed versions. The build needs a verified public certificate and the input from a protected secret store. It needs no cluster credentials. Deployment is a separate step.
 
-## Overview
+## Choose the controller certificate
 
-This tutorial shows you how to:
-- Create sealed secrets in CI/CD pipelines
-- Download sealing certificates for offline encryption
-- Use `kubeseal` CLI with plugin-exported certificates
-- Integrate with GitHub Actions, GitLab CI, and Jenkins
-
-## Prerequisites
-
-- Headlamp Sealed Secrets plugin installed
-- Sealed Secrets controller running in your cluster
-- Access to download sealing certificates
-- CI/CD system (GitHub Actions, GitLab CI, or Jenkins)
-
-## Step 1: Download the Sealing Certificate
-
-The sealing certificate is the public key used to encrypt secrets. You can download it from Headlamp:
-
-### Using Headlamp UI
-
-1. Navigate to **Sealed Secrets → Sealing Keys**
-2. Find the active certificate (no expiry warning)
-3. Click **Download**
-4. Save as `sealed-secrets-cert.pem`
-
-### Using kubectl
-
-Alternatively, fetch it directly from the controller:
+Download it from **Sealing Keys** in the intended cluster or run the following in a trusted administrative context. Adjust the controller Service name and namespace for your installation.
 
 ```bash
-kubectl get secret -n kube-system \
-  -l sealedsecrets.bitnami.com/sealed-secrets-key=active \
-  -o jsonpath='{.items[0].data.tls\.crt}' | base64 -d > sealed-secrets-cert.pem
+kubeseal --fetch-cert --controller-name sealed-secrets-controller \
+  --controller-namespace kube-system > sealed-secrets-cert.pem
+openssl x509 -in sealed-secrets-cert.pem -noout -fingerprint -sha256 -dates
 ```
 
-Or use the controller's certificate endpoint:
+Compare the fingerprint against a trusted source before using it. Several keys can be active. Listing the controller's Secrets would require access to private key material and cannot reliably select the current certificate. Refresh the verified certificate after rotation and before expiry. Use a separate certificate and namespace for each target environment.
+
+## Shared script
+
+Save this as `ci/seal.sh`. The examples all create the same strict-scoped resource in the synthetic namespace `demo`. Choose the destination before sealing. The script streams the exact input bytes, including quotes and newlines, to kubectl and pipes the unsealed manifest directly to kubeseal. Only a successful, nonempty output is moved into place. Run in a clean workspace and keep shell tracing off.
 
 ```bash
-curl http://sealed-secrets-controller.kube-system:8080/v1/cert.pem > sealed-secrets-cert.pem
+#!/usr/bin/env bash
+set +x
+set -euo pipefail
+umask 077
+: "${CERT_FILE:?certificate path required}"
+: "${DEMO_VALUE:?input required}"
+out=$(mktemp ./sealed.XXXXXX)
+trap 'rm -f "$out"' EXIT
+printf '%s' "$DEMO_VALUE" |
+  kubectl create secret generic demo-app --namespace demo \
+    --from-file=token=/dev/stdin --dry-run=client -o yaml |
+  kubeseal --cert "$CERT_FILE" --scope strict -o yaml > "$out"
+test -s "$out"
+mv "$out" demo-app.sealed.yaml
 ```
 
-## Step 2: Install kubeseal CLI
+## GitHub Actions
 
-Install the `kubeseal` command-line tool:
-
-**macOS (Homebrew):**
-```bash
-brew install kubeseal
-```
-
-**Linux:**
-```bash
-KUBESEAL_VERSION='0.24.0'
-wget "https://github.com/bitnami-labs/sealed-secrets/releases/download/v${KUBESEAL_VERSION}/kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz"
-tar -xvzf kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz kubeseal
-sudo install -m 755 kubeseal /usr/local/bin/kubeseal
-```
-
-**Windows (Chocolatey):**
-```powershell
-choco install kubeseal
-```
-
-**Verify installation:**
-```bash
-kubeseal --version
-# Output: kubeseal version: ...
-```
-
-## Step 3: Create Sealed Secrets in CI/CD
-
-### GitHub Actions Example
-
-Create `.github/workflows/sealed-secrets.yml`:
+After checkout in a trusted job, point the step at the verified public certificate. Use a protected environment secret for the value. Keep privileged steps out of untrusted pull requests.
 
 ```yaml
-name: Create Sealed Secrets
-
-on:
-  push:
-    paths:
-      - 'secrets/**'
-  workflow_dispatch:
-
-jobs:
-  seal-secrets:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Install kubeseal
-        run: |
-          KUBESEAL_VERSION='0.24.0'
-          wget "https://github.com/bitnami-labs/sealed-secrets/releases/download/v${KUBESEAL_VERSION}/kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz"
-          tar -xvzf kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz kubeseal
-          sudo install -m 755 kubeseal /usr/local/bin/kubeseal
-
-      - name: Download sealing certificate
-        run: |
-          # Option 1: From repository secret
-          echo "${{ secrets.SEALED_SECRETS_CERT }}" > sealed-secrets-cert.pem
-
-          # Option 2: From cluster (requires kubectl access)
-          # kubectl get secret -n kube-system \
-          #   -l sealedsecrets.bitnami.com/sealed-secrets-key=active \
-          #   -o jsonpath='{.items[0].data.tls\.crt}' | base64 -d > sealed-secrets-cert.pem
-
-      - name: Create sealed secret
-        run: |
-          # Create a plain Kubernetes secret
-          kubectl create secret generic my-app-secret \
-            --from-literal=database-password=${{ secrets.DB_PASSWORD }} \
-            --from-literal=api-key=${{ secrets.API_KEY }} \
-            --dry-run=client \
-            -o yaml > secret.yaml
-
-          # Seal the secret
-          kubeseal --cert sealed-secrets-cert.pem \
-            --format=yaml < secret.yaml > sealed-secret.yaml
-
-          # Commit and push (optional)
-          git add sealed-secret.yaml
-          git commit -m "chore: update sealed secret"
-          git push
-
-      - name: Apply to cluster
-        run: |
-          kubectl apply -f sealed-secret.yaml
+- name: Seal demo input
+  env:
+    CERT_FILE: ci/sealed-secrets-cert.pem
+    DEMO_VALUE: ${{ secrets.DEMO_VALUE }}
+  run: bash ci/seal.sh
 ```
 
-**Store the certificate as a GitHub Secret:**
-1. Go to repository Settings → Secrets and variables → Actions
-2. Click "New repository secret"
-3. Name: `SEALED_SECRETS_CERT`
-4. Value: Paste contents of `sealed-secrets-cert.pem`
+## GitLab CI
 
-### GitLab CI Example
-
-Create `.gitlab-ci.yml`:
+Create a protected **File** variable named `CERT_FILE` containing the certificate and a protected variable named `DEMO_VALUE`. GitLab passes the path of the temporary certificate file directly to the script.
 
 ```yaml
-stages:
-  - seal
-  - deploy
-
-variables:
-  KUBESEAL_VERSION: "0.24.0"
-
-seal-secrets:
-  stage: seal
-  image: alpine:latest
-  before_script:
-    - apk add --no-cache curl tar
-    - curl -LO "https://github.com/bitnami-labs/sealed-secrets/releases/download/v${KUBESEAL_VERSION}/kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz"
-    - tar -xvzf kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz kubeseal
-    - mv kubeseal /usr/local/bin/
-    - chmod +x /usr/local/bin/kubeseal
+seal:
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
   script:
-    # Get certificate from GitLab CI variable
-    - echo "$SEALED_SECRETS_CERT" > sealed-secrets-cert.pem
-
-    # Create and seal secret
-    - |
-      cat <<EOF > secret.yaml
-      apiVersion: v1
-      kind: Secret
-      metadata:
-        name: my-app-secret
-        namespace: production
-      stringData:
-        database-password: "${DB_PASSWORD}"
-        api-key: "${API_KEY}"
-      EOF
-
-    - kubeseal --cert sealed-secrets-cert.pem --format=yaml < secret.yaml > sealed-secret.yaml
-  artifacts:
-    paths:
-      - sealed-secret.yaml
-  only:
-    - main
-
-deploy-sealed-secret:
-  stage: deploy
-  image: bitnami/kubectl:latest
-  script:
-    - kubectl apply -f sealed-secret.yaml
-  dependencies:
-    - seal-secrets
-  only:
-    - main
+    - bash ci/seal.sh
 ```
 
-**Set GitLab CI Variables:**
-1. Go to Settings → CI/CD → Variables
-2. Add `SEALED_SECRETS_CERT` (type: File)
-3. Add `DB_PASSWORD` and `API_KEY` (type: Masked)
+## Jenkins
 
-### Jenkins Pipeline Example
-
-Create `Jenkinsfile`:
+Bind the public certificate as a file and the input as secret text. Use a trusted workspace and a single-quoted Groovy command to keep values out of the command line.
 
 ```groovy
-pipeline {
-    agent any
-
-    environment {
-        KUBESEAL_VERSION = '0.24.0'
-        NAMESPACE = 'production'
-    }
-
-    stages {
-        stage('Install kubeseal') {
-            steps {
-                sh '''
-                    if ! command -v kubeseal &> /dev/null; then
-                        wget "https://github.com/bitnami-labs/sealed-secrets/releases/download/v${KUBESEAL_VERSION}/kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz"
-                        tar -xvzf kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz kubeseal
-                        sudo install -m 755 kubeseal /usr/local/bin/kubeseal
-                    fi
-                '''
-            }
-        }
-
-        stage('Download Certificate') {
-            steps {
-                withCredentials([file(credentialsId: 'sealed-secrets-cert', variable: 'CERT_FILE')]) {
-                    sh 'cp $CERT_FILE sealed-secrets-cert.pem'
-                }
-            }
-        }
-
-        stage('Create Sealed Secret') {
-            steps {
-                withCredentials([
-                    string(credentialsId: 'db-password', variable: 'DB_PASSWORD'),
-                    string(credentialsId: 'api-key', variable: 'API_KEY')
-                ]) {
-                    sh '''
-                        # Create secret manifest
-                        kubectl create secret generic my-app-secret \
-                            --namespace=${NAMESPACE} \
-                            --from-literal=database-password=${DB_PASSWORD} \
-                            --from-literal=api-key=${API_KEY} \
-                            --dry-run=client \
-                            -o yaml > secret.yaml
-
-                        # Seal it
-                        kubeseal --cert sealed-secrets-cert.pem \
-                            --format=yaml < secret.yaml > sealed-secret.yaml
-
-                        # Show sealed secret (safe to log)
-                        cat sealed-secret.yaml
-                    '''
-                }
-            }
-        }
-
-        stage('Deploy') {
-            steps {
-                sh 'kubectl apply -f sealed-secret.yaml'
-            }
-        }
-    }
-
-    post {
-        always {
-            cleanWs()
-        }
-    }
+withCredentials([
+  file(credentialsId: 'demo-certificate', variable: 'CERT_FILE'),
+  string(credentialsId: 'demo-input', variable: 'DEMO_VALUE')
+]) {
+  sh 'bash ci/seal.sh'
 }
 ```
 
-## Step 4: Verify Sealed Secret
+## Verify and deploy
 
-After creating the sealed secret, verify it was created and unsealed:
-
-```bash
-# Check sealed secret exists
-kubectl get sealedsecret my-app-secret -n production
-
-# Check the unsealed secret was created
-kubectl get secret my-app-secret -n production
-
-# Verify secret contains correct keys
-kubectl get secret my-app-secret -n production -o jsonpath='{.data}' | jq 'keys'
-# Output: ["api-key", "database-password"]
-```
-
-## Advanced Patterns
-
-### Pattern 1: Different Secrets per Environment
-
-Create environment-specific sealed secrets:
+Pass only `demo-app.sealed.yaml` to your private deployment process. Review the target name, namespace, annotations and key names, which remain visible. Keep all real manifests and captures out of public samples. For updates, retain the other required keys and template settings in the candidate. Validate in the target cluster context before updating the GitOps source.
 
 ```bash
-# Development
-kubectl create secret generic my-app-secret \
-  --namespace=dev \
-  --from-literal=api-url=https://dev-api.example.com \
-  --dry-run=client -o yaml | \
-kubeseal --cert sealed-secrets-cert.pem --format=yaml > dev-sealed-secret.yaml
-
-# Production
-kubectl create secret generic my-app-secret \
-  --namespace=production \
-  --from-literal=api-url=https://api.example.com \
-  --dry-run=client -o yaml | \
-kubeseal --cert sealed-secrets-cert.pem --format=yaml > prod-sealed-secret.yaml
+kubeseal --validate < demo-app.sealed.yaml
 ```
 
-### Pattern 2: Bulk Secret Creation
-
-Create multiple secrets from a directory:
+Once reconciled, check the observed generation and sync condition without reading Secret data.
 
 ```bash
-#!/bin/bash
-# seal-all-secrets.sh
-
-CERT="sealed-secrets-cert.pem"
-SECRETS_DIR="plain-secrets"
-OUTPUT_DIR="sealed-secrets"
-
-mkdir -p "$OUTPUT_DIR"
-
-for secret_file in "$SECRETS_DIR"/*.yaml; do
-    filename=$(basename "$secret_file")
-    kubeseal --cert "$CERT" --format=yaml < "$secret_file" > "$OUTPUT_DIR/$filename"
-    echo "Sealed: $filename"
-done
+kubectl get sealedsecret demo-app --namespace demo -o json |
+  jq -e '.status.observedGeneration == .metadata.generation and
+    any(.status.conditions[]?; .type == "Synced" and .status == "True")'
 ```
 
-### Pattern 3: Update Existing Sealed Secret
-
-To update a sealed secret, re-seal it completely:
-
-```bash
-# Get current secret
-kubectl get sealedsecret my-app-secret -o yaml > current-sealed.yaml
-
-# Extract metadata
-# ... modify as needed ...
-
-# Create new version
-kubectl create secret generic my-app-secret \
-  --from-literal=database-password=NEW_PASSWORD \
-  --from-literal=api-key=NEW_KEY \
-  --dry-run=client -o yaml | \
-kubeseal --cert sealed-secrets-cert.pem --format=yaml > updated-sealed-secret.yaml
-
-# Apply
-kubectl apply -f updated-sealed-secret.yaml
-```
-
-## Best Practices
-
-### 1. Certificate Management
-
-✅ **DO:**
-- Store certificate in CI/CD secrets (encrypted at rest)
-- Download fresh certificate periodically (before expiry)
-- Use certificate from same cluster where secrets will be deployed
-
-❌ **DON'T:**
-- Commit certificate to Git (it's public, but still clutters repo)
-- Use expired certificates
-- Mix certificates from different clusters
-
-### 2. Secret Rotation
-
-```bash
-# Check certificate expiry in Headlamp
-# Sealed Secrets → Sealing Keys → Check "Valid Until"
-
-# Download new certificate before expiry
-# Re-seal all secrets with new certificate
-# Deploy new sealed secrets
-```
-
-### 3. Scope Selection
-
-- **Use strict scope** for production secrets:
-  ```bash
-  kubeseal --cert cert.pem --scope strict < secret.yaml
-  ```
-
-- **Use namespace-wide** for shared secrets:
-  ```bash
-  kubeseal --cert cert.pem --scope namespace-wide < secret.yaml
-  ```
-
-- **Use cluster-wide** only for truly global secrets:
-  ```bash
-  kubeseal --cert cert.pem --scope cluster-wide < secret.yaml
-  ```
-
-### 4. GitOps Integration
-
-Store sealed secrets in Git alongside manifests:
-
-```
-my-app/
-├── deployment.yaml
-├── service.yaml
-└── sealed-secret.yaml  # Safe to commit!
-```
-
-Apply with:
-```bash
-kubectl apply -f my-app/
-```
-
-## Troubleshooting
-
-### "no key could decrypt secret"
-
-**Cause**: Certificate mismatch or secret was sealed for different namespace/name.
-
-**Solution**:
-```bash
-# Verify you're using the correct certificate
-kubeseal --cert sealed-secrets-cert.pem --validate < sealed-secret.yaml
-
-# Re-seal with correct scope and metadata
-kubectl create secret generic EXACT_NAME \
-  --namespace EXACT_NAMESPACE \
-  --from-literal=key=value \
-  --dry-run=client -o yaml | \
-kubeseal --cert sealed-secrets-cert.pem --scope strict --format=yaml > sealed-secret.yaml
-```
-
-### "certificate has expired"
-
-**Solution**: Download fresh certificate from Headlamp:
-```bash
-# Check expiry
-openssl x509 -in sealed-secrets-cert.pem -noout -enddate
-
-# Download new one from Headlamp UI or kubectl
-```
-
-### CI/CD pipeline fails to seal
-
-**Check:**
-1. `kubeseal` is installed: `kubeseal --version`
-2. Certificate file exists and is valid
-3. Input secret YAML is well-formed
-4. Namespace exists in cluster
-
-## Next Steps
-
-- **[RBAC Permissions](../user-guide/rbac-permissions.md)** - Configure access control
-
-## Resources
-
-- [kubeseal CLI Documentation](https://github.com/bitnami-labs/sealed-secrets#usage)
-- [GitHub Actions Secrets](https://docs.github.com/en/actions/security-guides/encrypted-secrets)
-- [GitLab CI Variables](https://docs.gitlab.com/ee/ci/variables/)
-- [Jenkins Credentials](https://www.jenkins.io/doc/book/using/using-credentials/)
+If validation fails, check the certificate fingerprint, [scope](../user-guide/scopes-explained.md), name and namespace. Regenerate from the original input. Never troubleshoot by logging a plaintext manifest.

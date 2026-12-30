@@ -17,6 +17,8 @@ The plugin acts with your own permissions, or those of Headlamp's service accoun
 
 Sealed Secrets comes with a Role `sealed-secrets-service-proxier` that lets every authenticated user reach the controller. You need to grant access to `services` and `services/proxy` yourself only if you have removed it.
 
+The value action uses a metadata request for the exact Secret, so a named `resourceNames` grant works. It verifies the controlling owner UID again before showing data. For an independently managed Secret, inspect its own resource page.
+
 ## Access to one namespace
 
 This Role is enough to list, create and delete SealedSecrets in one namespace:

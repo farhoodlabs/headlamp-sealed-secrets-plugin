@@ -4,7 +4,7 @@ Create a Secret from Headlamp without its values ever leaving your browser unenc
 
 ## Create a SealedSecret
 
-1. Open **Sealed Secrets** in the sidebar and press the **+** next to the title.
+1. Select one cluster, open **Sealed Secrets** in the sidebar and press the **+** next to the title.
 2. Enter a name and a namespace.
 3. Choose a scope. **Strict** is the right one unless you plan to rename or move the secret, see [Scopes explained](../user-guide/scopes-explained.md).
 4. Choose a type. **Opaque** accepts any keys. The other types fill in the keys that Kubernetes expects, for example `.dockerconfigjson` for an image pull secret.
@@ -23,12 +23,12 @@ The controller creates a regular Secret with the same name:
 kubectl get secret my-secret -n my-namespace
 ```
 
-On the details page, **Show value** displays a value of that Secret, if you have permission to read it.
+On the details page, **Show value** displays a value of that Secret, if its controlling owner matches this SealedSecret by UID and you have permission to read it.
 
 ## Change or delete it
 
-- **Change a value:** create the SealedSecret again with the new value after deleting the old one, or replace the encrypted value with the **Edit** button. The output of `kubeseal --raw` can be pasted there.
-- **Delete:** deleting a SealedSecret also deletes the Secret that was created from it.
+- **Change a value:** seal the replacement with the same controller certificate, name, namespace and scope. Replace just that ciphertext using **Edit** or update the complete manifest in place. Validate before applying.
+- **Delete:** deleting a SealedSecret can also delete its owned Secret. Check ownership first. Independent or patched Secrets can remain.
 - **Re-encrypt:** encrypts the values again with the newest sealing key. The values stay the same.
 
 If the SealedSecret comes from a Git repository, make the change there. Tools like Flux and Argo CD overwrite changes in the cluster.

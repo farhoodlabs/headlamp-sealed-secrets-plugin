@@ -12,6 +12,7 @@
 import forge from 'node-forge';
 import { CertificateInfo, Err, Ok, Result, SealedSecretScope } from '../types';
 import { errorMessage } from './errors';
+import { english, Translate } from './messages';
 
 const SESSION_KEY_BYTES = 32;
 const GCM_NONCE_BYTES = 12;
@@ -75,7 +76,8 @@ function encryptValue(
 export function encryptData(
   certificatePem: string,
   data: Record<string, Uint8Array>,
-  target: { namespace: string; name: string; scope: SealedSecretScope }
+  target: { namespace: string; name: string; scope: SealedSecretScope },
+  t: Translate = english
 ): Result<Record<string, string>> {
   try {
     const { publicKey } = forge.pki.certificateFromPem(certificatePem);
@@ -89,7 +91,7 @@ export function encryptData(
       )
     );
   } catch (error) {
-    return Err(`Encryption failed: ${errorMessage(error)}`);
+    return Err(t('Encryption failed: {{error}}', { error: errorMessage(error) }));
   }
 }
 

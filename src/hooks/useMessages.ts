@@ -1,12 +1,17 @@
 import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
 import React from 'react';
 import { PLUGIN_NAME } from '../lib/config';
+import { english, Translate } from '../lib/messages';
 
 /** Keep English labels and accessible names available while Headlamp loads the catalogue. */
-export function useMessages() {
+export function useMessages(): Translate {
+  return useMessageLocale().t;
+}
+
+export function useMessageLocale() {
   const { t, ready, i18n } = useTranslation(PLUGIN_NAME);
   // Headlamp updates the plugin instance after the host locale changes.
-  React.useSyncExternalStore(
+  const language = React.useSyncExternalStore(
     React.useCallback(
       listener => {
         i18n?.on('languageChanged', listener);
@@ -18,8 +23,14 @@ export function useMessages() {
     ),
     () => i18n?.language
   );
-  return (message: string, values: Record<string, string | number> = {}): string => {
-    if (!ready) return message.replace(/{{(\w+)}}/g, (_, key) => String(values[key]));
-    return t(message, { ...values, nsSeparator: false, keySeparator: false });
-  };
+  if (!ready || !i18n) return { t: english, language };
+  const translate: Translate = (message, values) =>
+    t(message, {
+      ...values,
+      nsSeparator: false,
+      keySeparator: false,
+      // React escapes rendered text. Preserve literal filenames, key names and API errors.
+      interpolation: { escapeValue: false, skipOnVariables: true },
+    });
+  return { t: translate, language };
 }

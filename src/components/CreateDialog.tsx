@@ -22,6 +22,7 @@ import { useControllerConfig } from '../hooks/useControllerConfig';
 import { useMessages } from '../hooks/useMessages';
 import { fetchCertificate } from '../lib/controller';
 import { errorMessage } from '../lib/errors';
+import { controllerError, Message } from '../lib/messages';
 import { MAX_SECRET_BYTES, sealSecret } from '../lib/seal';
 import { SealedSecret } from '../lib/SealedSecretCRD';
 import { SECRET_TYPES } from '../lib/secretTypes';
@@ -29,7 +30,7 @@ import { isValidDnsLabel } from '../lib/validators';
 import { ControllerConfig, SealedSecretScope } from '../types';
 import { CertificateSummary } from './CertificateSummary';
 
-const SCOPES: { scope: SealedSecretScope; label: string }[] = [
+const SCOPES: { scope: SealedSecretScope; label: Message }[] = [
   { scope: 'strict', label: 'Strict: only valid for this name and namespace' },
   { scope: 'namespace-wide', label: 'Namespace-wide: can be renamed within the namespace' },
   { scope: 'cluster-wide', label: 'Cluster-wide: valid under any name in any namespace' },
@@ -42,7 +43,7 @@ interface Entry {
   /** Content of a file, used instead of the text */
   file?: { name: string; content: Uint8Array };
   pending?: string;
-  fileError?: string;
+  fileError?: Message;
   suggestion?: boolean;
   visible: boolean;
 }
@@ -109,7 +110,17 @@ function EntryRow({ entry, onChange, onRemove }: EntryRowProps) {
         size="small"
         multiline
         maxRows={8}
-        value={entry.pending ?? (file ? `${file.name} (${file.content.length} bytes)` : text)}
+        value={
+          entry.pending ??
+          (file
+            ? t(
+                file.content.length === 1
+                  ? '{{name}} ({{count}} byte)'
+                  : '{{name}} ({{count}} bytes)',
+                { name: file.name, count: file.content.length }
+              )
+            : text)
+        }
         error={!!entry.fileError}
         helperText={
           entry.fileError ? t(entry.fileError) : entry.pending ? t('Reading file…') : undefined
@@ -267,10 +278,11 @@ function CreateForm({
           .filter(entry => !isBlank(entry) && (!entry.suggestion || entry.text || entry.file))
           .map(({ key, text, file }) => ({ key, value: file?.content ?? encoder.encode(text) })),
       },
-      certificate
+      certificate,
+      t
     );
     if (!sealed.ok) {
-      setError(t(sealed.error));
+      setError(sealed.error);
       return;
     }
 
@@ -278,10 +290,10 @@ function CreateForm({
     setCreating(true);
     try {
       await SealedSecret.apiEndpoint.post(sealed.value, {}, cluster);
-      enqueueSnackbar(`Created SealedSecret ${name}`, { variant: 'success' });
+      enqueueSnackbar(t('Created SealedSecret {{name}}', { name }), { variant: 'success' });
       onClose();
     } catch (error) {
-      setError(`Failed to create the SealedSecret: ${errorMessage(error)}`);
+      setError(t('Failed to create the SealedSecret: {{error}}', { error: errorMessage(error) }));
       setCreating(false);
     }
   }
@@ -370,9 +382,10 @@ function CreateForm({
           {t('Sealing Certificate')}
         </Typography>
         <Typography variant="body2" color="text.secondary" paragraph>
-          The values are encrypted in your browser with the certificate of{' '}
-          {config.controllerNamespace}/{config.controllerName}. Only that controller can decrypt
-          them.
+          {t(
+            'The values are encrypted in your browser with the certificate of {{controller}}. Only that controller can decrypt them.',
+            { controller: `${config.controllerNamespace}/${config.controllerName}` }
+          )}
         </Typography>
         {certificate && <CertificateSummary info={certificate.info} />}
         {!certificate && !certificateError && <Loader title={t('Loading certificate')} />}
@@ -385,7 +398,9 @@ function CreateForm({
               </Button>
             }
           >
-            Failed to fetch the certificate: {certificateError}
+            {t('Failed to fetch the certificate: {{error}}', {
+              error: controllerError(certificateError, t),
+            })}
           </Alert>
         )}
         {error && (

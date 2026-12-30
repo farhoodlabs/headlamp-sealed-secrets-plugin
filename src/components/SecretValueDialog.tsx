@@ -52,7 +52,9 @@ function SecretValueField({ secretKey, text }: { secretKey: string; text: string
       enqueueSnackbar(t('Copied to clipboard'), { variant: 'success' });
       setTimeout(() => clearClipboard(text), CLIPBOARD_CLEAR_MS);
     } catch (error) {
-      enqueueSnackbar(`Failed to copy: ${errorMessage(error)}`, { variant: 'error' });
+      enqueueSnackbar(t('Failed to copy: {{error}}', { error: errorMessage(error) }), {
+        variant: 'error',
+      });
     }
   }
 
@@ -116,8 +118,8 @@ export function SecretValueDialog({ sealedSecret, secretKey, onClose }: SecretVa
   function renderValue() {
     if (error) {
       return error.status === 404
-        ? 'The Secret does not exist. The controller has not created it yet, or failed to.'
-        : `Failed to read the Secret: ${error.message}`;
+        ? t('The Secret does not exist. The controller has not created it yet, or failed to.')
+        : t('Failed to read the Secret: {{error}}', { error: error.message });
     }
     if (!secret) return <Loader title={t('Loading Secret')} />;
 
@@ -125,28 +127,38 @@ export function SecretValueDialog({ sealedSecret, secretKey, onClose }: SecretVa
       secret.cluster !== sealedSecret.cluster ||
       association(sealedSecret, secret.metadata) !== 'owned'
     ) {
-      return 'The Secret owner changed or could not be verified.';
+      return t('The Secret owner changed or could not be verified.');
     }
     const encoded =
       secret.data && Object.prototype.hasOwnProperty.call(secret.data, secretKey)
         ? secret.data[secretKey]
         : undefined;
-    if (encoded === undefined) return `The Secret has no key "${secretKey}".`;
+    if (encoded === undefined) return t('The Secret has no key "{{key}}".', { key: secretKey });
 
     const value = decodeSecretValue(encoded);
     return 'text' in value ? (
       <SecretValueField secretKey={secretKey} text={value.text} />
     ) : (
-      `Binary value, ${value.bytes} bytes.`
+      t(value.bytes === 1 ? 'Binary value, {{count}} byte.' : 'Binary value, {{count}} bytes.', {
+        count: value.bytes,
+      })
     );
   }
 
   return (
-    <Dialog open onClose={onClose} title={`Secret Value: ${secretKey}`} maxWidth="sm" fullWidth>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('Secret Value: {{key}}', { key: secretKey })}
+      maxWidth="sm"
+      fullWidth
+    >
       <DialogContent>
         <Box sx={{ pt: 1 }}>{renderValue()}</Box>
         <Typography variant="caption" color="text.secondary">
-          Closes in {secondsLeft} seconds
+          {t(secondsLeft === 1 ? 'Closes in {{count}} second' : 'Closes in {{count}} seconds', {
+            count: secondsLeft,
+          })}
         </Typography>
       </DialogContent>
       <DialogActions>

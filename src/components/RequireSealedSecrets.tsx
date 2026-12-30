@@ -3,6 +3,7 @@ import { EmptyContent, Loader, SectionBox } from '@kinvolk/headlamp-plugin/lib/C
 import { Link, Typography } from '@mui/material';
 import React from 'react';
 import { useAsyncResult } from '../hooks/useAsyncResult';
+import { useMessages } from '../hooks/useMessages';
 import { errorStatus } from '../lib/errors';
 import { SEALED_SECRET_API_VERSION } from '../lib/SealedSecretCRD';
 import { Ok } from '../types';
@@ -13,6 +14,7 @@ import { Ok } from '../types';
  * Asks API discovery, which every authenticated user may read, unlike the CRD itself.
  */
 export function RequireSealedSecrets({ children }: React.PropsWithChildren<{}>) {
+  const t = useMessages();
   const cluster = K8s.useCluster();
   const { value: installed } = useAsyncResult(
     React.useCallback(async () => {
@@ -26,21 +28,21 @@ export function RequireSealedSecrets({ children }: React.PropsWithChildren<{}>) 
     }, [cluster])
   );
 
-  if (installed === undefined) return <Loader title="Looking for Sealed Secrets" />;
+  if (installed === undefined) return <Loader title={t('Looking for Sealed Secrets')} />;
   if (installed) return <>{children}</>;
 
   return (
-    <SectionBox title="Sealed Secrets">
+    <SectionBox title={t('Sealed Secrets')}>
       {/* EmptyContent puts every child on a line of its own */}
       <EmptyContent>
         <Typography>
-          Sealed Secrets is not installed in this cluster. See the{' '}
+          {t('Sealed Secrets is not installed in this cluster. See the')}{' '}
           <Link
             href="https://github.com/bitnami-labs/sealed-secrets#installation"
             target="_blank"
             rel="noopener noreferrer"
           >
-            installation instructions
+            {t('installation instructions')}
           </Link>
           .
         </Typography>

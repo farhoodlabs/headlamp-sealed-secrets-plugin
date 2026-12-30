@@ -50,7 +50,7 @@ function EncryptedDataSection({ item, canShow }: { item: SealedSecret; canShow: 
               ),
           },
         ]}
-        emptyMessage="This SealedSecret has no encrypted data."
+        emptyMessage={t('This SealedSecret has no encrypted data.')}
       />
       {canShow && shownKey !== null && (
         <SecretValueDialog
@@ -112,11 +112,13 @@ function SecretSections({ item }: { item: SealedSecret }) {
                     )}
                     {secret === 'foreign' && (
                       <StatusLabel status="warning">
-                        Exists, but is not managed by this SealedSecret
+                        {t('Exists, but is not managed by this SealedSecret')}
                       </StatusLabel>
                     )}
                     {secret === 'independent' && (
-                      <StatusLabel status="">Independent Secret, ownership not assumed</StatusLabel>
+                      <StatusLabel status="">
+                        {t('Independent Secret, ownership not assumed')}
+                      </StatusLabel>
                     )}
                     {secret === 'unverified' && (
                       <StatusLabel status="warning">{t('Owner could not be verified')}</StatusLabel>
@@ -126,7 +128,7 @@ function SecretSections({ item }: { item: SealedSecret }) {
                 ),
               },
               {
-                name: 'Secret',
+                name: t('Secret'),
                 hide: !secret || secret === 'missing',
                 value: (
                   <Link routeName="secret" params={{ namespace, name }} activeCluster={cluster}>

@@ -78,7 +78,7 @@ describe('CreateDialog', () => {
     await screen.findByDisplayValue(/last.txt/);
     await act(async () => finish(new Uint8Array([1]).buffer));
     expect(field('Key')).toHaveValue('custom');
-    expect(field('Value')).toHaveValue('last.txt (1 bytes)');
+    expect(field('Value')).toHaveValue('last.txt (1 byte)');
     expect(createButton()).toBeEnabled();
   });
 

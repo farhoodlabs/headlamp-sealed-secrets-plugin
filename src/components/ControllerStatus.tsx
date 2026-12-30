@@ -3,6 +3,7 @@ import { Box, Typography } from '@mui/material';
 import React from 'react';
 import { useControllerHealth } from '../hooks/useControllerHealth';
 import { useMessages } from '../hooks/useMessages';
+import { controllerError } from '../lib/messages';
 import { ControllerConfig } from '../types';
 
 interface ControllerStatusProps {
@@ -22,7 +23,7 @@ export function ControllerStatus({ cluster, config }: ControllerStatusProps) {
         {t(health.healthy ? 'Healthy' : 'Not available')}
       </StatusLabel>
       <Typography variant="caption" color="text.secondary">
-        {health.healthy ? `${health.latencyMs} ms` : health.error}
+        {health.healthy ? `${health.latencyMs} ms` : controllerError(health.error, t)}
       </Typography>
     </Box>
   );

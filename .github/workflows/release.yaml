@@ -1,7 +1,7 @@
 name: Release
 
-# Builds and publishes a release from main, then opens a PR that updates
-# package.json and artifacthub-pkg.yml. ArtifactHub reads artifacthub-pkg.yml
+# Builds and publishes a release from main, and prepares a branch for a PR that
+# updates package.json and artifacthub-pkg.yml. ArtifactHub reads artifacthub-pkg.yml
 # from main, so the new version is listed once that PR is merged.
 on:
   workflow_dispatch:
@@ -13,7 +13,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
   actions: write
 
 jobs:
@@ -69,11 +68,13 @@ jobs:
           git push origin "release/v$VERSION" "v$VERSION"
           gh release create "v$VERSION" --title "v$VERSION" --generate-notes "sealed-secrets-$VERSION.tar.gz"
 
-      - name: Open version bump PR
+      - name: Prepare version bump PR
         run: |
-          gh pr create --head "release/v$VERSION" --base main --title "release: v$VERSION" \
-            --body "Version, archive URL and checksum for v$VERSION. ArtifactHub lists the release once this is merged."
-          # PRs opened with GITHUB_TOKEN do not start workflows, so start them on the branch.
-          # topology-hygiene is a required check.
           gh workflow run ci.yaml --ref "release/v$VERSION"
+          # topology-hygiene is a required check
           gh workflow run topology-hygiene.yaml --ref "release/v$VERSION"
+          # The workflow does not open the PR itself: that needs a repository setting which
+          # also allows workflows to approve PRs.
+          URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...release/v$VERSION?expand=1&title=release:%20v$VERSION"
+          echo "::notice title=Next step::Open and merge the version bump PR: $URL"
+          echo "Published v$VERSION. ArtifactHub lists it once the [version bump PR]($URL) is merged." >> "$GITHUB_STEP_SUMMARY"

@@ -36,6 +36,21 @@ const SCOPE_ANNOTATIONS: Record<SealedSecretScope, Record<string, string> | unde
   'cluster-wide': { [CLUSTER_WIDE_ANNOTATION]: 'true' },
 };
 
+function validateDockerConfig(type: string, entries: SecretInput['entries']) {
+  if (type !== 'kubernetes.io/dockerconfigjson') return;
+  const data = entries.find(({ key }) => key === '.dockerconfigjson')?.value;
+  if (!data) return;
+  try {
+    const parsed: unknown = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
+    );
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return;
+  } catch {
+    // A parser error can include part of the user's value.
+  }
+  return '.dockerconfigjson must contain a UTF-8 JSON object';
+}
+
 /** @returns an error message, or undefined if the input can be sealed */
 export function validateSecretInput({
   name,
@@ -56,7 +71,8 @@ export function validateSecretInput({
     (duplicate !== undefined ? `Key "${duplicate}" is used more than once` : undefined) ??
     validateTypeKeys(type, keys) ??
     (empty ? `The value of "${empty.key}" is empty` : undefined) ??
-    (size > MAX_SECRET_BYTES ? 'The values must not be larger than 1 MiB in total' : undefined)
+    (size > MAX_SECRET_BYTES ? 'The values must not be larger than 1 MiB in total' : undefined) ??
+    validateDockerConfig(type, entries)
   );
 }
 

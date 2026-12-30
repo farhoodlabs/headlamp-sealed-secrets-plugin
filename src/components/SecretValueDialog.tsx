@@ -14,6 +14,7 @@ import { useSnackbar } from 'notistack';
 import React from 'react';
 import { decodeSecretValue } from '../lib/base64';
 import { errorMessage } from '../lib/errors';
+import { association } from '../lib/ownership';
 import { SealedSecret } from '../lib/SealedSecretCRD';
 
 const AUTO_CLOSE_SECONDS = 30;
@@ -117,7 +118,16 @@ export function SecretValueDialog({ sealedSecret, secretKey, onClose }: SecretVa
     }
     if (!secret) return <Loader title="Loading Secret" />;
 
-    const encoded = secret.data?.[secretKey];
+    if (
+      secret.cluster !== sealedSecret.cluster ||
+      association(sealedSecret, secret.metadata) !== 'owned'
+    ) {
+      return 'The Secret owner changed or could not be verified.';
+    }
+    const encoded =
+      secret.data && Object.prototype.hasOwnProperty.call(secret.data, secretKey)
+        ? secret.data[secretKey]
+        : undefined;
     if (encoded === undefined) return `The Secret has no key "${secretKey}".`;
 
     const value = decodeSecretValue(encoded);

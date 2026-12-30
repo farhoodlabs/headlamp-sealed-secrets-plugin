@@ -8,11 +8,22 @@ interface OwnerSectionProps {
   name: string;
   namespace: string;
   cluster: string;
+  uid: string;
 }
 
-function OwnerSection({ name, namespace, cluster }: OwnerSectionProps) {
+function OwnerSection({ name, namespace, cluster, uid }: OwnerSectionProps) {
   const [sealedSecret, error] = SealedSecret.useGet(name, namespace, { cluster });
 
+  if (!sealedSecret || !uid || sealedSecret.metadata.uid !== uid) {
+    if (!sealedSecret && !error) return null;
+    return (
+      <SectionBox title="Sealed Secret">
+        {error
+          ? `Failed to load the SealedSecret: ${error.message}`
+          : 'The referenced SealedSecret has been replaced.'}
+      </SectionBox>
+    );
+  }
   return (
     <SectionBox title="Sealed Secret">
       <NameValueTable
@@ -35,11 +46,6 @@ function OwnerSection({ name, namespace, cluster }: OwnerSectionProps) {
             hide: !sealedSecret,
             value: sealedSecret && <SyncStatusLabel status={sealedSecret.syncStatus} />,
           },
-          {
-            name: 'Error',
-            hide: !error,
-            value: `Failed to load the SealedSecret: ${error?.message}`,
-          },
         ]}
       />
     </SectionBox>
@@ -51,12 +57,16 @@ export function SecretDetailsSection({ resource }: { resource: K8s.cluster.KubeO
   if (resource?.kind !== 'Secret') return null;
 
   const owner = resource.metadata.ownerReferences?.find(
-    ref => ref.kind === SealedSecret.kind && ref.apiVersion.split('/')[0] === 'bitnami.com'
+    ref =>
+      ref.controller &&
+      ref.kind === SealedSecret.kind &&
+      ref.apiVersion.split('/')[0] === 'bitnami.com'
   );
   if (!owner) return null;
 
   return (
     <OwnerSection
+      uid={owner.uid}
       name={owner.name}
       namespace={resource.metadata.namespace ?? ''}
       cluster={resource.cluster}

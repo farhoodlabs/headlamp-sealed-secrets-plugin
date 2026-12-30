@@ -42,6 +42,7 @@ interface Entry {
   file?: { name: string; content: Uint8Array };
   pending?: string;
   fileError?: string;
+  suggestion?: boolean;
   visible: boolean;
 }
 
@@ -98,7 +99,7 @@ function EntryRow({ entry, onChange, onRemove }: EntryRowProps) {
         label="Key"
         size="small"
         value={key}
-        onChange={event => onChange({ key: event.target.value })}
+        onChange={event => onChange({ key: event.target.value, suggestion: false })}
         sx={{ flex: 1 }}
       />
       <TextField
@@ -228,14 +229,18 @@ function CreateForm({
 
   function changeType(newType: string) {
     setType(newType);
-    const keys = SECRET_TYPES.find(candidate => candidate.type === newType)?.keys ?? [];
+    const selected = SECRET_TYPES.find(candidate => candidate.type === newType);
+    const keys = selected?.keys ?? [];
     setEntries(current => {
       // Drop rows without a value, they are blank or left over from another type.
       const kept = current.filter(
         entry => entry.text || entry.file || entry.pending || entry.fileError
       );
       const missing = keys.filter(key => !kept.some(entry => entry.key === key));
-      const result = [...kept, ...missing.map(newEntry)];
+      const result = [
+        ...kept,
+        ...missing.map(key => ({ ...newEntry(key), suggestion: selected?.anyKey })),
+      ];
       return result.length > 0 ? result : [newEntry()];
     });
   }
@@ -251,7 +256,7 @@ function CreateForm({
         scope,
         type,
         entries: entries
-          .filter(entry => !isBlank(entry))
+          .filter(entry => !isBlank(entry) && (!entry.suggestion || entry.text || entry.file))
           .map(({ key, text, file }) => ({ key, value: file?.content ?? encoder.encode(text) })),
       },
       certificate

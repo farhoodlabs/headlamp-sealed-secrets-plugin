@@ -26,9 +26,10 @@ function downloadCertificate(pem: string) {
 }
 
 function KeyStatus({ sealingKey }: { sealingKey: SealingKey }) {
-  if (sealingKey.compromised) return <StatusLabel status="error">Compromised</StatusLabel>;
-  if (sealingKey.isCurrent) return <StatusLabel status="success">Current</StatusLabel>;
-  return <StatusLabel status="">Decryption only</StatusLabel>;
+  if (sealingKey.label === 'compromised')
+    return <StatusLabel status="error">Compromised</StatusLabel>;
+  if (sealingKey.label === 'active') return <StatusLabel status="success">Active</StatusLabel>;
+  return <StatusLabel status="">{sealingKey.label || 'Unknown'}</StatusLabel>;
 }
 
 export function SealingKeysView() {
@@ -89,6 +90,9 @@ function ClusterKeys({ cluster }: { cluster: string }) {
 
       <SectionBox title="Sealing Keys">
         <Typography>Cluster: {cluster}</Typography>
+        <Typography variant="body2">
+          Multiple keys can be active. The controller supplies the current certificate above.
+        </Typography>
         {keys && (
           <SimpleTable
             data={keys}

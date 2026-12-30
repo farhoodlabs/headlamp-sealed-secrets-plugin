@@ -26,9 +26,7 @@ export type ControllerHealth =
 export interface SealingKey {
   name: string;
   created: string;
-  /** The newest active key, which the controller seals with */
-  isCurrent: boolean;
-  compromised: boolean;
+  label: string;
 }
 
 const SEALING_KEY_LABEL = 'sealedsecrets.bitnami.com/sealed-secrets-key';
@@ -173,11 +171,11 @@ export async function listSealingKeys(
       .map(({ metadata }) => ({
         name: metadata.name,
         created: metadata.creationTimestamp,
-        compromised: metadata.labels?.[SEALING_KEY_LABEL] === 'compromised',
+        label: metadata.labels?.[SEALING_KEY_LABEL] ?? '',
       }))
       .sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
-    const current = keys.find(key => !key.compromised);
-    return Ok(keys.map(key => ({ ...key, isCurrent: key === current })));
+    // Certificate NotBefore can differ from creation time after a restore.
+    return Ok(keys);
   } catch (error) {
     return Err(errorMessage(error));
   }

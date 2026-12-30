@@ -1,6 +1,5 @@
 import { ApiProxy, K8s } from '@kinvolk/headlamp-plugin/lib';
 import {
-  AuthVisible,
   DetailsGrid,
   Link,
   MetadataDictGrid,
@@ -14,6 +13,7 @@ import React from 'react';
 import { useParams } from 'react-router-dom';
 import { useAsyncResult } from '../hooks/useAsyncResult';
 import { errorMessage, errorStatus } from '../lib/errors';
+import { Association, association } from '../lib/ownership';
 import { formatScope, SealedSecret } from '../lib/SealedSecretCRD';
 import { Err, Ok } from '../types';
 import { ReencryptButton } from './ReencryptButton';
@@ -21,9 +21,7 @@ import { RequireSealedSecrets } from './RequireSealedSecrets';
 import { SecretValueDialog } from './SecretValueDialog';
 import { SyncStatusLabel } from './SyncStatusLabel';
 
-const { Secret } = K8s.ResourceClasses;
-
-function EncryptedDataSection({ item }: { item: SealedSecret }) {
+function EncryptedDataSection({ item, canShow }: { item: SealedSecret; canShow: boolean }) {
   const [shownKey, setShownKey] = React.useState<string | null>(null);
 
   return (
@@ -38,8 +36,8 @@ function EncryptedDataSection({ item }: { item: SealedSecret }) {
           },
           {
             label: 'Actions',
-            getter: ([key]) => (
-              <AuthVisible item={Secret} authVerb="get" namespace={item.getNamespace()}>
+            getter: ([key]) =>
+              canShow && (
                 <Button
                   size="small"
                   onClick={() => setShownKey(key)}
@@ -47,13 +45,12 @@ function EncryptedDataSection({ item }: { item: SealedSecret }) {
                 >
                   Show value
                 </Button>
-              </AuthVisible>
-            ),
+              ),
           },
         ]}
         emptyMessage="This SealedSecret has no encrypted data."
       />
-      {shownKey !== null && (
+      {canShow && shownKey !== null && (
         <SecretValueDialog
           sealedSecret={item}
           secretKey={shownKey}
@@ -64,14 +61,15 @@ function EncryptedDataSection({ item }: { item: SealedSecret }) {
   );
 }
 
-/** Shows whether the Secret exists and belongs to the SealedSecret, without fetching its data. */
-function ResultingSecretSection({ item }: { item: SealedSecret }) {
+/** A successful metadata GET authorizes this exact name, namespace and cluster.
+ * No broad permission review or full Secret read is needed to display the action. */
+function SecretSections({ item }: { item: SealedSecret }) {
   const name = item.getName();
   const namespace = item.getNamespace() ?? '';
   const { cluster } = item;
-  const { resourceVersion, uid } = item.metadata;
+  const { resourceVersion } = item.metadata;
 
-  const { value: secret, error } = useAsyncResult(
+  const { value: secret, error } = useAsyncResult<Association | 'missing'>(
     React.useCallback(async () => {
       try {
         const { metadata }: { metadata: K8s.cluster.KubeMetadata } = await ApiProxy.clusterRequest(
@@ -81,54 +79,64 @@ function ResultingSecretSection({ item }: { item: SealedSecret }) {
             headers: { Accept: 'application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1' },
           }
         );
-        return Ok(metadata.ownerReferences?.some(owner => owner.uid === uid) ? 'owned' : 'foreign');
+        return Ok(association(item, metadata));
       } catch (error) {
         return errorStatus(error) === 404 ? Ok('missing') : Err(errorMessage(error));
       }
-    }, [cluster, namespace, name, uid]),
+    }, [cluster, namespace, name, item]),
     // The controller updates the SealedSecret after it has written the Secret, so a new
     // resourceVersion is the moment to look again.
     resourceVersion
   );
 
-  if (!secret && !error) return null;
-
   return (
-    <SectionBox title="Resulting Secret">
-      <NameValueTable
-        rows={[
-          {
-            name: 'Status',
-            value: (
-              <>
-                {secret === 'owned' && <StatusLabel status="success">Exists</StatusLabel>}
-                {secret === 'missing' && <StatusLabel status="">Not created yet</StatusLabel>}
-                {secret === 'foreign' && (
-                  <StatusLabel status="warning">
-                    Exists, but is not managed by this SealedSecret
-                  </StatusLabel>
-                )}
-                {error}
-              </>
-            ),
-          },
-          {
-            name: 'Secret',
-            hide: secret !== 'owned' && secret !== 'foreign',
-            value: (
-              <Link routeName="secret" params={{ namespace, name }} activeCluster={cluster}>
-                {name}
-              </Link>
-            ),
-          },
-          {
-            name: 'On deletion',
-            hide: secret !== 'owned',
-            value: 'Deleted together with this SealedSecret',
-          },
-        ]}
-      />
-    </SectionBox>
+    <>
+      <EncryptedDataSection item={item} canShow={secret === 'owned'} />
+      <TemplateSection item={item} />
+      {(secret || error) && (
+        <SectionBox title="Resulting Secret">
+          <NameValueTable
+            rows={[
+              {
+                name: 'Status',
+                value: (
+                  <>
+                    {secret === 'owned' && <StatusLabel status="success">Exists</StatusLabel>}
+                    {secret === 'missing' && <StatusLabel status="">Not created yet</StatusLabel>}
+                    {secret === 'foreign' && (
+                      <StatusLabel status="warning">
+                        Exists, but is not managed by this SealedSecret
+                      </StatusLabel>
+                    )}
+                    {secret === 'independent' && (
+                      <StatusLabel status="">Independent Secret, ownership not assumed</StatusLabel>
+                    )}
+                    {secret === 'unverified' && (
+                      <StatusLabel status="warning">Owner could not be verified</StatusLabel>
+                    )}
+                    {error}
+                  </>
+                ),
+              },
+              {
+                name: 'Secret',
+                hide: !secret || secret === 'missing',
+                value: (
+                  <Link routeName="secret" params={{ namespace, name }} activeCluster={cluster}>
+                    {name}
+                  </Link>
+                ),
+              },
+              {
+                name: 'On deletion',
+                hide: secret !== 'owned',
+                value: 'Deleted together with this SealedSecret',
+              },
+            ]}
+          />
+        </SectionBox>
+      )}
+    </>
   );
 }
 
@@ -181,9 +189,15 @@ export function SealedSecretDetail() {
         }
         extraSections={item =>
           item && [
-            { id: 'sealed-secrets.data', section: <EncryptedDataSection item={item} /> },
-            { id: 'sealed-secrets.template', section: <TemplateSection item={item} /> },
-            { id: 'sealed-secrets.secret', section: <ResultingSecretSection item={item} /> },
+            {
+              id: 'sealed-secrets.secret',
+              section: (
+                <SecretSections
+                  key={JSON.stringify([item.cluster, item.metadata.uid])}
+                  item={item}
+                />
+              ),
+            },
           ]
         }
       />

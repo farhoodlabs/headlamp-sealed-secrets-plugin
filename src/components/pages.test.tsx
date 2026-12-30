@@ -1,4 +1,5 @@
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
+import { PluginSettingsDetailsPure } from '@kinvolk/headlamp-plugin/lib/components/App/PluginSettings/PluginSettingsDetails';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
@@ -18,7 +19,13 @@ function sealedSecret(name: string, conditions?: { type: string; status: string 
   return {
     apiVersion: 'bitnami.com/v1alpha1',
     kind: 'SealedSecret',
-    metadata: { name, namespace: 'team-a', uid: name, resourceVersion: '1' },
+    metadata: {
+      name,
+      namespace: 'team-a',
+      uid: name,
+      creationTimestamp: '2025-01-01T00:00:00Z',
+      resourceVersion: '1',
+    },
     spec: { encryptedData: { a: '', b: '' } },
     status: { conditions },
   };
@@ -108,14 +115,40 @@ describe('SecretDetailsSection', () => {
 
   it('shows the SealedSecret that manages a Secret', async () => {
     fakeCluster({ [`${API}/namespaces/team-a/sealedsecrets/db`]: sealedSecret('db') });
-    const owner = { kind: 'SealedSecret', apiVersion: 'bitnami.com/v1alpha1', name: 'db' };
+    const owner = {
+      uid: 'db',
+      controller: true,
+      kind: 'SealedSecret',
+      apiVersion: 'bitnami.com/v1alpha1',
+      name: 'db',
+    };
     renderInHeadlamp(<SecretDetailsSection resource={secret([owner])} />);
     expect(await screen.findByText('Strict')).toBeInTheDocument();
   });
 
+  it('does not link a replacement object as owner', async () => {
+    fakeCluster({ [`${API}/namespaces/team-a/sealedsecrets/db`]: sealedSecret('db') });
+    const owner = {
+      uid: 'previous',
+      controller: true,
+      kind: 'SealedSecret',
+      apiVersion: 'bitnami.com/v1alpha1',
+      name: 'db',
+    };
+    renderInHeadlamp(<SecretDetailsSection resource={secret([owner])} />);
+    await screen.findByText(/has been replaced/);
+    expect(screen.queryByText('Managed by')).toBeNull();
+  });
+
   it('reports a SealedSecret that cannot be read', async () => {
     fakeCluster({});
-    const owner = { kind: 'SealedSecret', apiVersion: 'bitnami.com/v1alpha1', name: 'db' };
+    const owner = {
+      uid: 'db',
+      controller: true,
+      kind: 'SealedSecret',
+      apiVersion: 'bitnami.com/v1alpha1',
+      name: 'db',
+    };
     renderInHeadlamp(<SecretDetailsSection resource={secret([owner])} />);
     expect(await screen.findByText(/Failed to load the SealedSecret/)).toBeInTheDocument();
   });
@@ -133,6 +166,62 @@ describe('SecretDetailsSection', () => {
 });
 
 describe('SettingsPage', () => {
+  function host() {
+    fakeCluster({});
+    vi.spyOn(K8s, 'useClustersConf').mockReturnValue({
+      a: { name: 'a' },
+      b: { name: 'b' },
+    } as never);
+    const onSave = vi.fn();
+    const plugin = {
+      name: 'sealed-secrets',
+      description: 'Sealed Secrets',
+      homepage: '',
+      isLoaded: true,
+      settingsComponent: SettingsPage,
+      displaySettingsComponentWithSaveButton: true,
+    };
+    const config = { clusters: { a: { controllerName: 'custom', controllerNamespace: 'infra' } } };
+    renderInHeadlamp(
+      <PluginSettingsDetailsPure
+        plugin={plugin}
+        config={config}
+        onSave={onSave}
+        onDelete={vi.fn()}
+      />
+    );
+    return onSave;
+  }
+
+  it('preserves an invalidated pair on host Save for another cluster', async () => {
+    const save = host();
+    const name = screen.getByRole('textbox', { name: 'Controller service name' });
+    await userEvent.type(name, 'x');
+    await userEvent.clear(name);
+    const button = screen.getByRole('button', { name: 'Save' });
+    await waitFor(() => expect(button).toBeDisabled());
+    await userEvent.click(screen.getByRole('combobox', { name: 'Cluster' }));
+    await userEvent.click(screen.getByRole('option', { name: 'b' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Controller namespace' }), '-b');
+    await userEvent.click(button);
+    expect(save).toHaveBeenCalledWith({
+      clusters: {
+        a: { controllerName: 'custom', controllerNamespace: 'infra' },
+        b: { controllerName: 'sealed-secrets-controller', controllerNamespace: 'kube-system-b' },
+      },
+    });
+  });
+
+  it('lets the host cancel a reset', async () => {
+    const save = host();
+    await userEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    expect(screen.getByRole('textbox', { name: 'Controller namespace' })).toHaveValue(
+      'kube-system'
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(save).not.toHaveBeenCalled();
+  });
+
   function SettingsWithDraft({ onDraft }: { onDraft: (draft: PluginSettings) => void }) {
     const [data, setData] = React.useState<PluginSettings>();
     return (

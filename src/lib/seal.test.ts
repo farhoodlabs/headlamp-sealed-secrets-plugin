@@ -99,9 +99,18 @@ describe('validateSecretInput', () => {
     expect(validateSecretInput({ ...input, ...change })).toMatch(message);
   });
 
+  it.each(['[1]', 'null', 'invalid', 'true', '"value"'])(
+    'rejects invalid image pull config %s',
+    text => {
+      const entries = [{ key: '.dockerconfigjson', value: new TextEncoder().encode(text) }];
+      expect(
+        validateSecretInput({ ...input, type: 'kubernetes.io/dockerconfigjson', entries })
+      ).toBe('.dockerconfigjson must contain a UTF-8 JSON object');
+    }
+  );
   it('accepts an image pull secret and basic-auth with only a password', () => {
     const type = 'kubernetes.io/dockerconfigjson';
-    const entries = [{ key: '.dockerconfigjson', value }];
+    const entries = [{ key: '.dockerconfigjson', value: new TextEncoder().encode('{"auths":{}}') }];
     expect(validateSecretInput({ ...input, type, entries })).toBeUndefined();
     expect(validateSecretInput({ ...input, type: 'kubernetes.io/basic-auth' })).toBeUndefined();
   });

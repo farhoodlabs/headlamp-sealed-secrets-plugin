@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   define: {
+    'import.meta.env.UNDER_TEST': 'true',
     'process.env.NODE_ENV': '"test"',
   },
   test: {

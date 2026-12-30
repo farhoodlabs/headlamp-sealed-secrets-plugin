@@ -2,6 +2,9 @@ import '@testing-library/jest-dom';
 // Headlamp's request functions look for kubeconfigs in IndexedDB, which jsdom does not have.
 import 'fake-indexeddb/auto';
 
+// Headlamp imports xterm, which probes canvas support during initialization.
+Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {value:()=>null, configurable:true});
+
 // Node ships its own `localStorage` global that shadows jsdom's Web Storage
 // implementation. Depending on the Node version it is an object without the
 // Storage methods (22-25) or evaluates to undefined (26+, unless

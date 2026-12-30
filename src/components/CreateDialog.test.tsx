@@ -98,6 +98,25 @@ describe('CreateDialog', () => {
     expect(createButton()).toBeEnabled();
   });
 
+  it.each(['username', 'password'])('submits only the supplied basic-auth %s', async key => {
+    const requests = fakeCluster(cluster);
+    const close = renderDialog();
+    await screen.findByText('SHA-256 fingerprint');
+    await userEvent.type(field(/^Name/), 'demo');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Type' }));
+    await userEvent.click(screen.getByRole('option', { name: /basic-auth/ }));
+    await userEvent.type(
+      screen.getAllByRole('textbox', { name: 'Value' })[key === 'username' ? 0 : 1],
+      'fixture'
+    );
+    await userEvent.click(createButton());
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    const body = requests.find(r => r.method + ' ' + r.path === CREATE)?.body as {
+      spec: { encryptedData: Record<string, string> };
+    };
+    expect(Object.keys(body.spec.encryptedData)).toEqual([key]);
+  });
+
   it('offers the keys that a type needs', async () => {
     fakeCluster(cluster);
     renderDialog();

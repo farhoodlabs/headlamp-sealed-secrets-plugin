@@ -29,22 +29,36 @@ const FIELDS: { field: keyof ControllerConfig; label: string; help: string }[] =
 /**
  * Settings page of the plugin.
  *
- * Headlamp holds the draft (`data`), and stores it when the user presses its Save button.
+ * Headlamp saves the entire object. Keep incomplete edits here and pass only
+ * valid pairs to the host. Cancel and Save both unmount this component.
  */
 export function SettingsPage({ data, onDataChange }: PluginSettingsDetailsProps) {
   const settings = data as PluginSettings | undefined;
+  const initial = React.useRef(settings);
+  const [drafts, setDrafts] = React.useState<Record<string, ControllerConfig>>({});
   const clusters = Object.keys(K8s.useClustersConf() ?? {});
   const [selected, setSelected] = React.useState<string>();
   const cluster = selected ?? clusters[0];
 
   if (!cluster) return <EmptyContent>No clusters are configured.</EmptyContent>;
 
-  const saved = resolveConfig(settings, cluster);
-  const draft = { ...saved, ...settings?.clusters?.[cluster] };
+  const draft = drafts[cluster] ?? resolveConfig(settings, cluster);
   const isValid = FIELDS.every(({ field }) => isValidDnsLabel(draft[field]));
 
   function update(config: ControllerConfig) {
-    onDataChange?.({ ...settings, clusters: { ...settings?.clusters, [cluster]: config } });
+    const next = { ...drafts, [cluster]: config };
+    setDrafts(next);
+    const valid = Object.fromEntries(
+      Object.entries(next).filter(([, pair]) =>
+        FIELDS.every(({ field }) => isValidDnsLabel(pair[field]))
+      )
+    );
+    const saved = initial.current;
+    onDataChange?.(
+      Object.keys(valid).length
+        ? { ...saved, clusters: { ...saved?.clusters, ...valid } }
+        : saved ?? {}
+    );
   }
 
   return (

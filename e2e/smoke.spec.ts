@@ -98,7 +98,7 @@ test('sealing keys are listed without their private keys', async ({ page }) => {
   await expect(page).toHaveURL(/\/sealedsecrets\/keys$/);
   await expect(page.getByRole('heading', { name: 'Sealing Certificate' })).toBeVisible();
   await expect(page.getByText('Healthy')).toBeVisible();
-  await expect(page.getByText('Current', { exact: true })).toBeVisible();
+  await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
 
   const bodies = await Promise.all(responses);
   expect(bodies).toHaveLength(1);

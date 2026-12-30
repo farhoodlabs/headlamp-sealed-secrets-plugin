@@ -110,21 +110,21 @@ describe('listSealingKeys', () => {
     expect(requests[0].search.get('labelSelector')).toBe(LABEL);
   });
 
-  it('marks the newest key that is not compromised as current', async () => {
+  it('preserves key labels without guessing which certificate is current', async () => {
     fakeCluster({
       [SECRETS]: {
         items: [
-          key('old', '2025-01-01T00:00:00Z'),
+          key('old', '2025-01-01T00:00:00Z', 'retired'),
           key('newest', '2026-01-01T00:00:00Z', 'compromised'),
           key('new', '2025-06-01T00:00:00Z'),
         ],
       },
     });
     const result = await listSealingKeys(CLUSTER, 'kube-system');
-    expect(result.ok && result.value.map(({ name, isCurrent }) => [name, isCurrent])).toEqual([
-      ['newest', false],
-      ['new', true],
-      ['old', false],
+    expect(result.ok && result.value.map(({ name, label }) => [name, label])).toEqual([
+      ['newest', 'compromised'],
+      ['new', 'active'],
+      ['old', 'retired'],
     ]);
   });
 });

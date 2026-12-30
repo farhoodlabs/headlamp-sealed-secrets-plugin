@@ -21,6 +21,7 @@ export const CLUSTER = 'test-cluster';
 const theme = createMuiTheme({ name: 'test', base: 'light' });
 
 export interface FakeRequest {
+  target: string;
   method: string;
   path: string;
   search: URLSearchParams;
@@ -63,10 +64,13 @@ export function fakeCluster(handlers: Record<string, Handler>): FakeRequest[] {
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
-      const prefix = `/clusters/${CLUSTER}/`;
+      const target = url.pathname.split('/')[2];
+      if (![CLUSTER, 'a', 'b'].includes(target)) return new Response(INDEX_HTML);
+      const prefix = `/clusters/${target}/`;
       if (!url.pathname.startsWith(prefix)) return new Response(INDEX_HTML);
 
       const request: FakeRequest = {
+        target,
         method: init.method ?? 'GET',
         path: url.pathname.slice(prefix.length - 1),
         search: url.searchParams,
@@ -86,9 +90,13 @@ export function fakeCluster(handlers: Record<string, Handler>): FakeRequest[] {
 /** @param path route within the cluster, for example /sealedsecrets */
 export function renderInHeadlamp(
   ui: React.ReactElement,
-  { path = '/', route = path }: { path?: string; route?: string } = {}
+  {
+    path = '/',
+    route = path,
+    clusters = CLUSTER,
+  }: { path?: string; route?: string; clusters?: string } = {}
 ) {
-  window.history.replaceState({}, '', `/c/${CLUSTER}${path}`);
+  window.history.replaceState({}, '', `/c/${clusters}${path}`);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <Provider store={store}>

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { createCertificate } from '../testing/certificate';
@@ -49,6 +49,53 @@ describe('CreateDialog', () => {
     const sent = JSON.stringify(requests);
     expect(sent).not.toContain('hunter2');
     expect(sent).not.toContain(btoa('hunter2'));
+  });
+
+  it('requires a single target and sends no requests in a multi-cluster view', async () => {
+    const requests = fakeCluster(cluster);
+    renderInHeadlamp(<CreateDialog onClose={vi.fn()} />, { clusters: 'a+b' });
+    expect(screen.getByText(/Select a single cluster/)).toBeVisible();
+    expect(requests).toHaveLength(0);
+  });
+
+  it('waits for file reads, keeps key edits and ignores superseded reads', async () => {
+    fakeCluster(cluster);
+    renderDialog();
+    await screen.findByText('SHA-256 fingerprint');
+    const input = screen.getByLabelText('Use a file as value of new key');
+    let finish: (value: ArrayBuffer) => void;
+    const first = new File(['a'], 'first.txt');
+    first.arrayBuffer = () =>
+      new Promise(resolve => {
+        finish = resolve;
+      });
+    const last = new File(['b'], 'last.txt');
+    last.arrayBuffer = async () => new Uint8Array([2]).buffer;
+    fireEvent.change(input, { target: { files: [first] } });
+    expect(createButton()).toBeDisabled();
+    fireEvent.change(field('Key'), { target: { value: 'custom' } });
+    fireEvent.change(input, { target: { files: [last] } });
+    await screen.findByDisplayValue(/last.txt/);
+    await act(async () => finish(new Uint8Array([1]).buffer));
+    expect(field('Key')).toHaveValue('custom');
+    expect(field('Value')).toHaveValue('last.txt (1 bytes)');
+    expect(createButton()).toBeEnabled();
+  });
+
+  it.each([true, false])('blocks failed file input (oversized %s)', async oversized => {
+    fakeCluster(cluster);
+    renderDialog();
+    await screen.findByText('SHA-256 fingerprint');
+    const file = new File([new Uint8Array(oversized ? 1048577 : 1)], 'input');
+    file.arrayBuffer = vi.fn().mockRejectedValue(new Error('read failed'));
+    fireEvent.change(screen.getByLabelText('Use a file as value of new key'), {
+      target: { files: [file] },
+    });
+    await screen.findByText(oversized ? /exceeds 1 MiB/ : /Could not read/);
+    expect(file.arrayBuffer).toHaveBeenCalledTimes(oversized ? 0 : 1);
+    expect(createButton()).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: /Remove file/ }));
+    expect(createButton()).toBeEnabled();
   });
 
   it('offers the keys that a type needs', async () => {

@@ -46,6 +46,16 @@ describe('sealSecret', () => {
     expect(result.ok && result.value.metadata).toEqual({ name: 'my-secret', namespace: 'team-a' });
   });
 
+  it('checks expiry again at submission', () => {
+    const cert = certificate();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(cert.info.validTo.getTime() + 1000);
+    try {
+      expect(sealSecret(input, cert).ok).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('refuses an expired certificate, like kubeseal', () => {
     const result = sealSecret(input, certificate(-1));
     expect(result).toEqual({ ok: false, error: expect.stringContaining('expired') });

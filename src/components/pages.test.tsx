@@ -1,8 +1,11 @@
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
+import { useHistory } from 'react-router-dom';
 import { PluginSettings } from '../lib/config';
+import { createCertificate } from '../testing/certificate';
+import { FakeRequest } from '../testing/headlamp';
 import { CLUSTER, fakeCluster, renderInHeadlamp, status } from '../testing/headlamp';
 import { SealedSecretList } from './SealedSecretList';
 import { SealingKeysView } from './SealingKeysView';
@@ -27,6 +30,21 @@ afterEach(() => {
 });
 
 describe('SealedSecretList', () => {
+  it('keeps a healthy cluster visible when the first lacks the API', async () => {
+    fakeCluster({
+      [`${API}/sealedsecrets`]: ({ target }: FakeRequest) =>
+        target === 'a'
+          ? status(404, 'Not Found')
+          : {
+              kind: 'SealedSecretList',
+              metadata: { resourceVersion: '1' },
+              items: [sealedSecret('available')],
+            },
+    });
+    renderInHeadlamp(<SealedSecretList />, { clusters: 'a+b', path: '/sealedsecrets' });
+    expect(await screen.findByText('available')).toBeVisible();
+  });
+
   it('lists SealedSecrets with their status', async () => {
     fakeCluster({
       [API]: {},
@@ -50,6 +68,25 @@ describe('SealedSecretList', () => {
 });
 
 describe('SealingKeysView', () => {
+  it('shows separate controllers and removes old downloads on a target change', async () => {
+    let history: ReturnType<typeof useHistory>;
+    function View() {
+      history = useHistory();
+      return <SealingKeysView />;
+    }
+    const prefix = '/api/v1/namespaces/kube-system/services/';
+    const requests = fakeCluster({
+      [prefix + 'sealed-secrets-controller']: { spec: { ports: [{ port: 8080 }] } },
+      [prefix + 'http:sealed-secrets-controller:/proxy/v1/cert.pem']: ({ target }: FakeRequest) =>
+        target === 'a' ? createCertificate().pem : status(403, 'Forbidden'),
+    });
+    renderInHeadlamp(<View />, { clusters: 'a+b', path: '/sealedsecrets/keys' });
+    await screen.findByRole('button', { name: 'Download Certificate' });
+    await screen.findByText(/Failed to fetch the certificate/);
+    expect(new Set(requests.map(q => q.target))).toEqual(new Set(['a', 'b']));
+    act(() => history.push('/c/b/sealedsecrets/keys'));
+    expect(screen.queryByRole('button', { name: 'Download Certificate' })).toBeNull();
+  });
   it('distinguishes missing permission from missing keys', async () => {
     fakeCluster({ '/api/v1/namespaces/kube-system/secrets': status(403, 'Forbidden') });
     renderInHeadlamp(<SealingKeysView />);

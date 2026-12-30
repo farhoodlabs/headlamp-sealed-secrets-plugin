@@ -1,3 +1,4 @@
+import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import { ActionButton, ResourceListView } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import React from 'react';
 import { formatScope, SealedSecret } from '../lib/SealedSecretCRD';
@@ -23,39 +24,42 @@ function CreateSealedSecretButton() {
 }
 
 export function SealedSecretList() {
-  return (
-    <RequireSealedSecrets>
-      <ResourceListView
-        id="sealed-secrets-list"
-        title="Sealed Secrets"
-        resourceClass={SealedSecret}
-        headerProps={{ titleSideActions: [<CreateSealedSecretButton key="create" />] }}
-        columns={[
-          'name',
-          'namespace',
-          'cluster',
-          {
-            id: 'keys',
-            label: 'Encrypted Keys',
-            gridTemplate: 'min-content',
-            getValue: item => item.encryptedKeys.length,
-          },
-          {
-            id: 'scope',
-            label: 'Scope',
-            filterVariant: 'multi-select',
-            getValue: item => formatScope(item.scope),
-          },
-          {
-            id: 'sync-status',
-            label: 'Sync Status',
-            filterVariant: 'multi-select',
-            getValue: item => item.syncStatus,
-            render: item => <SyncStatusLabel status={item.syncStatus} />,
-          },
-          'age',
-        ]}
-      />
-    </RequireSealedSecrets>
+  const clusters = K8s.useSelectedClusters();
+  // ResourceListView handles individual cluster failures, including missing CRDs.
+  const list = (
+    <ResourceListView
+      id="sealed-secrets-list"
+      title="Sealed Secrets"
+      resourceClass={SealedSecret}
+      headerProps={{
+        titleSideActions: [<CreateSealedSecretButton key={JSON.stringify(clusters)} />],
+      }}
+      columns={[
+        'name',
+        'namespace',
+        'cluster',
+        {
+          id: 'keys',
+          label: 'Encrypted Keys',
+          gridTemplate: 'min-content',
+          getValue: item => item.encryptedKeys.length,
+        },
+        {
+          id: 'scope',
+          label: 'Scope',
+          filterVariant: 'multi-select',
+          getValue: item => formatScope(item.scope),
+        },
+        {
+          id: 'sync-status',
+          label: 'Sync Status',
+          filterVariant: 'multi-select',
+          getValue: item => item.syncStatus,
+          render: item => <SyncStatusLabel status={item.syncStatus} />,
+        },
+        'age',
+      ]}
+    />
   );
+  return clusters.length > 1 ? list : <RequireSealedSecrets>{list}</RequireSealedSecrets>;
 }

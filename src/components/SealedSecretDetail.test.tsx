@@ -83,7 +83,7 @@ describe('SealedSecretDetail', () => {
     const requests = fakeCluster({
       ...cluster,
       [SERVICE]: { spec: { ports: [{ port: 8080 }] } },
-      [ROTATE]: { spec: { encryptedData: { password: 'AgNew' } } },
+      [ROTATE]: { ...sealedSecret, spec: { encryptedData: { password: 'AgNew' } } },
       [`PUT ${SEALED_SECRET}`]: ({ body }: FakeRequest) => body,
     });
     renderDetail();
@@ -97,6 +97,33 @@ describe('SealedSecretDetail', () => {
       metadata: { resourceVersion: '7' },
       spec: { encryptedData: { password: 'AgNew' }, template: { type: 'Opaque' } },
     });
+  });
+
+  it.each([
+    {},
+    { other: 'extra' },
+    { password: '' },
+    { password: 123, username: 'ok' },
+    { password: ' ', username: 'ok' },
+    { password: 'new', username: 'ok', extra: 'extra' },
+    { password: 'new', extra: 'extra' },
+    { password: 'new' },
+  ])('rejects invalid rotation response %j without writing', async encryptedData => {
+    const original = {
+      ...sealedSecret,
+      spec: { encryptedData: { password: 'old', username: 'old' } },
+    };
+    const requests = fakeCluster({
+      ...cluster,
+      [SEALED_SECRET]: original,
+      [SERVICE]: { spec: { ports: [{ port: 8080 }] } },
+      [ROTATE]: { ...original, spec: { encryptedData } },
+    });
+    renderDetail();
+    await userEvent.click(await screen.findByRole('button', { name: /^Re-encrypt/ }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByText('Re-encrypt'));
+    await screen.findByText(/Failed to re-encrypt db/);
+    expect(requests.some(request => request.method === 'PUT')).toBe(false);
   });
 
   it('does not claim success if the controller refuses to re-encrypt', async () => {

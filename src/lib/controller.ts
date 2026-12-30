@@ -117,7 +117,31 @@ export async function reencrypt(
     });
     const rotated: Partial<SealedSecretInterface> = await response.json();
     const encryptedData = rotated.spec?.encryptedData;
-    if (!encryptedData) return Err('The controller did not return a SealedSecret');
+    if (
+      // /v1/rotate marshals a newly built object and may omit TypeMeta.
+      (rotated.kind !== undefined && rotated.kind !== 'SealedSecret') ||
+      (rotated.apiVersion !== undefined && rotated.apiVersion !== SEALED_SECRET_API_VERSION) ||
+      rotated.metadata?.name !== name ||
+      rotated.metadata?.namespace !== namespace
+    ) {
+      return Err('The controller returned a different resource. Nothing was updated.');
+    }
+    const keys = Object.keys(sealedSecret.spec.encryptedData ?? {});
+    if (
+      !keys.length ||
+      !encryptedData ||
+      typeof encryptedData !== 'object' ||
+      Array.isArray(encryptedData) ||
+      Object.keys(encryptedData).length !== keys.length ||
+      keys.some(
+        key =>
+          !Object.prototype.hasOwnProperty.call(encryptedData, key) ||
+          typeof encryptedData[key] !== 'string' ||
+          !encryptedData[key].trim()
+      )
+    ) {
+      return Err('The controller returned incomplete encrypted data. Nothing was updated.');
+    }
     return Ok(encryptedData);
   } catch (error) {
     return Err(errorMessage(error));

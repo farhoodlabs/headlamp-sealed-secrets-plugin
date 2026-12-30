@@ -1,3 +1,4 @@
+import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import {
   ActionButton,
   DateLabel,
@@ -7,6 +8,7 @@ import {
   SimpleTable,
   StatusLabel,
 } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import { Typography } from '@mui/material';
 import React from 'react';
 import { useAsyncResult } from '../hooks/useAsyncResult';
 import { useControllerConfig } from '../hooks/useControllerConfig';
@@ -30,7 +32,18 @@ function KeyStatus({ sealingKey }: { sealingKey: SealingKey }) {
 }
 
 export function SealingKeysView() {
-  const { cluster, config } = useControllerConfig();
+  const clusters = K8s.useSelectedClusters();
+  return (
+    <>
+      {clusters.map(cluster => (
+        <ClusterKeys key={cluster} cluster={cluster} />
+      ))}
+    </>
+  );
+}
+
+function ClusterKeys({ cluster }: { cluster: string }) {
+  const { config } = useControllerConfig(cluster);
   const { value: certificate, error: certificateError } = useAsyncResult(
     React.useCallback(() => fetchCertificate(cluster, config), [cluster, config])
   );
@@ -62,6 +75,9 @@ export function SealingKeysView() {
           ],
         }}
       >
+        <Typography>
+          Cluster: {cluster} · {config.controllerNamespace}/{config.controllerName}
+        </Typography>
         {certificate && <CertificateSummary info={certificate.info} />}
         {certificateError && (
           <EmptyContent color="error">
@@ -72,6 +88,7 @@ export function SealingKeysView() {
       </SectionBox>
 
       <SectionBox title="Sealing Keys">
+        <Typography>Cluster: {cluster}</Typography>
         {keys && (
           <SimpleTable
             data={keys}

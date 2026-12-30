@@ -28,7 +28,7 @@ export interface SecretInput {
 }
 
 /** Limit of the API server for the data of a Secret. */
-const MAX_SECRET_BYTES = 1024 * 1024;
+export const MAX_SECRET_BYTES = 1024 * 1024;
 
 const SCOPE_ANNOTATIONS: Record<SealedSecretScope, Record<string, string> | undefined> = {
   strict: undefined,
@@ -68,7 +68,8 @@ export function sealSecret(
   const invalid = validateSecretInput(input);
   if (invalid) return Err(invalid);
   // kubeseal refuses this as well: the controller has most likely lost its key renewal.
-  if (certificate.info.isExpired) return Err('The certificate of the controller has expired');
+  if (certificate.info.validTo.getTime() <= Date.now())
+    return Err('The certificate of the controller has expired');
 
   const { name, namespace, scope, type, entries } = input;
   const encryptedData = encryptData(

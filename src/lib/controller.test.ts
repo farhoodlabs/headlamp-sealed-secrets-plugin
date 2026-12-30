@@ -70,7 +70,10 @@ describe('reencrypt', () => {
   it('returns the data encrypted by the controller', async () => {
     const requests = fakeCluster({
       [SERVICE]: service('http'),
-      [`POST ${PROXY}/v1/rotate`]: { spec: { encryptedData: { a: 'new' } } },
+      [`POST ${PROXY}/v1/rotate`]: {
+        metadata: { name: 'x', namespace: 'y' },
+        spec: { encryptedData: { a: 'new' } },
+      },
     });
     const sealedSecret = {
       kind: 'SealedSecret',

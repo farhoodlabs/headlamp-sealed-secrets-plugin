@@ -4,6 +4,8 @@
  * The validate functions return an error message, or undefined for valid input.
  */
 
+import { Message } from './messages';
+
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
 const DNS_SUBDOMAIN = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/;
 const SECRET_KEY = /^[-._a-zA-Z0-9]+$/;
@@ -13,7 +15,7 @@ export function isValidDnsLabel(value: string): boolean {
   return DNS_LABEL.test(value);
 }
 
-export function validateSecretName(name: string): string | undefined {
+export function validateSecretName(name: string): Message | undefined {
   if (!name) return 'Name is required';
   if (name.length > 253) return 'Name must not be longer than 253 characters';
   if (!DNS_SUBDOMAIN.test(name)) {
@@ -21,14 +23,14 @@ export function validateSecretName(name: string): string | undefined {
   }
 }
 
-export function validateNamespace(namespace: string): string | undefined {
+export function validateNamespace(namespace: string): Message | undefined {
   if (!namespace) return 'Namespace is required';
   if (!isValidDnsLabel(namespace)) {
     return 'Namespace may contain lowercase letters, digits and "-" (at most 63), and must start and end with a letter or digit';
   }
 }
 
-export function validateSecretKey(key: string): string | undefined {
+export function validateSecretKey(key: string): Message | undefined {
   if (!key) return 'Key is required';
   if (key.length > 253) return 'Key must not be longer than 253 characters';
   if (!SECRET_KEY.test(key) || key.startsWith('..') || key === '.') {

@@ -14,6 +14,7 @@ import { useAsyncResult } from '../hooks/useAsyncResult';
 import { useControllerConfig } from '../hooks/useControllerConfig';
 import { useMessages } from '../hooks/useMessages';
 import { fetchCertificate, listSealingKeys, SealingKey } from '../lib/controller';
+import { controllerError } from '../lib/messages';
 import { CertificateSummary } from './CertificateSummary';
 import { ControllerStatus } from './ControllerStatus';
 
@@ -32,7 +33,7 @@ function KeyStatus({ sealingKey }: { sealingKey: SealingKey }) {
     return <StatusLabel status="error">{t('Compromised')}</StatusLabel>;
   if (sealingKey.label === 'active')
     return <StatusLabel status="success">{t('Active')}</StatusLabel>;
-  return <StatusLabel status="">{sealingKey.label || 'Unknown'}</StatusLabel>;
+  return <StatusLabel status="">{sealingKey.label || t('Unknown')}</StatusLabel>;
 }
 
 export function SealingKeysView() {
@@ -71,7 +72,9 @@ function ClusterKeys({ cluster }: { cluster: string }) {
                   <ActionButton
                     key="download"
                     description={t('Download Certificate')}
-                    longDescription="Download the public certificate, for example to use it with kubeseal --cert"
+                    longDescription={t(
+                      'Download the public certificate, for example to use it with kubeseal --cert'
+                    )}
                     icon="mdi:download"
                     onClick={() => downloadCertificate(certificate.pem)}
                   />,
@@ -86,7 +89,13 @@ function ClusterKeys({ cluster }: { cluster: string }) {
         {certificate && <CertificateSummary info={certificate.info} />}
         {certificateError && (
           <EmptyContent color="error">
-            {`Failed to fetch the certificate from ${config.controllerNamespace}/${config.controllerName}: ${certificateError}. The location of the controller can be changed in the settings of this plugin.`}
+            {t(
+              'Failed to fetch the certificate from {{controller}}: {{error}}. The location of the controller can be changed in the settings of this plugin.',
+              {
+                controller: `${config.controllerNamespace}/${config.controllerName}`,
+                error: controllerError(certificateError, t),
+              }
+            )}
           </EmptyContent>
         )}
         {!certificate && !certificateError && <Loader title={t('Loading certificate')} />}
@@ -97,7 +106,7 @@ function ClusterKeys({ cluster }: { cluster: string }) {
           {t('Cluster')}: {cluster}
         </Typography>
         <Typography variant="body2">
-          Multiple keys can be active. The controller supplies the current certificate above.
+          {t('Multiple keys can be active. The controller supplies the current certificate above.')}
         </Typography>
         {keys && (
           <SimpleTable
@@ -113,15 +122,20 @@ function ClusterKeys({ cluster }: { cluster: string }) {
                 getter: (key: SealingKey) => <DateLabel date={key.created} format="mini" />,
               },
             ]}
-            emptyMessage={`There are no sealing keys in namespace ${config.controllerNamespace}.`}
+            emptyMessage={t('There are no sealing keys in namespace {{namespace}}.', {
+              namespace: config.controllerNamespace,
+            })}
           />
         )}
         {keysError && (
           <EmptyContent color="error">
-            {`Failed to list the sealing keys in namespace ${config.controllerNamespace}: ${keysError}`}
+            {t('Failed to list the sealing keys in namespace {{namespace}}: {{error}}', {
+              namespace: config.controllerNamespace,
+              error: keysError,
+            })}
           </EmptyContent>
         )}
-        {!keys && !keysError && <Loader title="Loading sealing keys" />}
+        {!keys && !keysError && <Loader title={t('Loading sealing keys')} />}
       </SectionBox>
     </>
   );

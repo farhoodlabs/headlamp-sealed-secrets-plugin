@@ -9,6 +9,7 @@ import {
   SealedSecretSpec,
   SealedSecretStatus,
 } from '../types';
+import { Message } from './messages';
 
 const { KubeObject } = K8s.cluster;
 
@@ -79,12 +80,12 @@ export class SealedSecret extends KubeObject<SealedSecretInterface> {
   }
 }
 
-const SCOPE_LABELS: Record<SealedSecretScope, string> = {
+const SCOPE_LABELS: Record<SealedSecretScope, Message> = {
   strict: 'Strict',
   'namespace-wide': 'Namespace-wide',
   'cluster-wide': 'Cluster-wide',
 };
 
-export function formatScope(scope: SealedSecretScope): string {
+export function formatScope(scope: SealedSecretScope): Message {
   return SCOPE_LABELS[scope];
 }

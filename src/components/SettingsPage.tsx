@@ -8,13 +8,14 @@ import { Button, MenuItem, TextField, Typography } from '@mui/material';
 import React from 'react';
 import { useMessages } from '../hooks/useMessages';
 import { DEFAULT_CONFIG, PluginSettings, resolveConfig } from '../lib/config';
+import { Message } from '../lib/messages';
 import { isValidDnsLabel } from '../lib/validators';
 import { ControllerConfig } from '../types';
 import { ControllerStatus } from './ControllerStatus';
 
 const INVALID_NAME = 'Lowercase letters, digits and "-" only (at most 63 characters)';
 
-const FIELDS: { field: keyof ControllerConfig; label: string; help: string }[] = [
+const FIELDS: { field: keyof ControllerConfig; label: Message; help: Message }[] = [
   {
     field: 'controllerName',
     label: 'Controller service name',
@@ -66,8 +67,9 @@ export function SettingsPage({ data, onDataChange }: PluginSettingsDetailsProps)
   return (
     <SectionBox title={t('Sealed Secrets Controller')}>
       <Typography paragraph color="text.secondary">
-        Where the plugin finds the Sealed Secrets controller. This is saved in your browser,
-        separately for every cluster.
+        {t(
+          'Where the plugin finds the Sealed Secrets controller. This is saved in your browser, separately for every cluster.'
+        )}
       </Typography>
       <NameValueTable
         rows={[

@@ -72,6 +72,10 @@ Also ensure:
 2. Run the **Release** workflow with the version. It builds a candidate branch with the new version, archive URL and checksum. Only after CI, smoke tests, dependency audit and topology checks pass for that commit does it publish the tag and archive.
 3. Open the version PR linked in the workflow summary after publication. Promotion Gate runs only for `release/vX.Y.Z` branches targeting `main`. It verifies successful CI and topology dispatches for the head commit, the release tag, package identity, public archive URL, downloaded checksum and packaged manifest. Wait for all checks before merging. Artifact Hub indexes the metadata from `main`.
 
+## Translations
+
+Use `useMessages()` in components and add each English source key to `locales/es/translation.json`. The type checker verifies the keys. Use named placeholders such as `{{name}}` for resource names and external diagnostics. Keep Kubernetes identifiers and data intact. The SDK test checks the Spanish catalogue, interpolation and fallback. The browser tests exercise Spanish navigation and form errors in Headlamp.
+
 ## Development tools
 
 Run `pnpm storybook` for a local component preview or `pnpm storybook-build` for a static build. The SDK provides a legacy Webpack preset. This project uses the Vite builder to avoid the unpatched minifier in that Webpack dependency tree. The package overrides also update the SDK's archive, parser, test and translation tools. Reassess them with each SDK upgrade. CI checks the frozen lockfile, audits shipped and development packages separately and builds the preview.

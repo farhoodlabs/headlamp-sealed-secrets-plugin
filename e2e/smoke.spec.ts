@@ -116,6 +116,37 @@ test('sealing keys are listed without their private keys', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Sealed Secrets', exact: true })).toBeVisible();
 });
 
+test.describe('Spanish interface', () => {
+  test.use({ locale: 'es-ES' });
+
+  test('loads translated navigation, accessible names and validation in Headlamp', async ({
+    page,
+  }) => {
+    await page.addLocatorHandler(
+      page
+        .getByRole('dialog')
+        .filter({ hasText: /Headlamp/i })
+        .first(),
+      async () => {
+        await page.keyboard.press('Escape');
+      }
+    );
+    await page.goto('/c/admin/sealedsecrets?lng=es&namespace=team-a');
+    const sidebar = page.getByRole('navigation');
+    await expect(sidebar.getByText('Claves de cifrado', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Crear un SealedSecret' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Huella SHA-256')).toBeVisible();
+    await dialog.getByRole('textbox', { name: /^Nombre/ }).fill('demo');
+    await dialog.getByRole('textbox', { name: 'Clave', exact: true }).fill('demo.key');
+    await expect(
+      dialog.getByRole('button', { name: 'Mostrar el valor de demo.key' })
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Crear', exact: true }).click();
+    await expect(dialog.getByText('El valor de «demo.key» está vacío')).toBeVisible();
+  });
+});
+
 test('a user with access to one namespace can list and create there', async ({ page }) => {
   const name = uniqueName('restricted');
 

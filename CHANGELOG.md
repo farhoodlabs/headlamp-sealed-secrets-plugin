@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Complete the Spanish interface, including navigation, validation, controller errors, confirmation dialogs and notifications.
+
+### Changed
+
+- Verify release candidates against successful CI and topology runs, the published tag and the archive.
+- Update development dependencies, enforce the development audit and check Renovate configuration in CI.
+
 ## [1.1.1] - 2026-12-30
 
 ### Fixed

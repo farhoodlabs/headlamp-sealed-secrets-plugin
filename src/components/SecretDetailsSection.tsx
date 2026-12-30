@@ -19,15 +19,15 @@ function OwnerSection({ name, namespace, cluster, uid }: OwnerSectionProps) {
   if (!sealedSecret || !uid || sealedSecret.metadata.uid !== uid) {
     if (!sealedSecret && !error) return null;
     return (
-      <SectionBox title="Sealed Secret">
+      <SectionBox title={t('Sealed Secret')}>
         {error
-          ? `Failed to load the SealedSecret: ${error.message}`
-          : 'The referenced SealedSecret has been replaced.'}
+          ? t('Failed to load the SealedSecret: {{error}}', { error: error.message })
+          : t('The referenced SealedSecret has been replaced.')}
       </SectionBox>
     );
   }
   return (
-    <SectionBox title="Sealed Secret">
+    <SectionBox title={t('Sealed Secret')}>
       <NameValueTable
         rows={[
           {

@@ -32,7 +32,7 @@ export function SealedSecretList() {
   const list = (
     <ResourceListView
       id="sealed-secrets-list"
-      title="Sealed Secrets"
+      title={t('Sealed Secrets')}
       resourceClass={SealedSecret}
       headerProps={{
         titleSideActions: [<CreateSealedSecretButton key={JSON.stringify(clusters)} />],
@@ -57,7 +57,7 @@ export function SealedSecretList() {
           id: 'sync-status',
           label: t('Sync Status'),
           filterVariant: 'multi-select',
-          getValue: item => item.syncStatus,
+          getValue: item => t(item.syncStatus),
           render: item => <SyncStatusLabel status={item.syncStatus} />,
         },
         'age',

@@ -27,17 +27,16 @@ Sealed Secrets Controller
 
 Plaintext secret values exist only in the browser's memory during the encryption step. They are never persisted to disk, localStorage, or transmitted unencrypted.
 
-### RBAC Requirements
+### Permissions
 
-The plugin requires permissions on SealedSecret custom resources and the ability to fetch the sealing certificate:
+The plugin acts with the permissions of the user, and never needs more than the action at hand. See [Permissions](docs/user-guide/rbac-permissions.md) for the full list.
 
-| Verb | API Group | Resource | Notes |
-|------|-----------|----------|-------|
-| `get`, `list`, `watch` | `bitnami.com` | `sealedsecrets` | Read existing SealedSecrets |
-| `create`, `update`, `patch` | `bitnami.com` | `sealedsecrets` | Create/update SealedSecrets |
-| `get` | `""` (core) | `services/proxy` | Fetch sealing certificate from controller |
+- Values of Secrets are requested only when the user asks to see one.
+- Sealing keys are listed by their metadata. The private keys are never requested.
 
-Apply the principle of least privilege: scope permissions to specific namespaces where users should be able to manage SealedSecrets.
+### Controller location
+
+The location of the controller is a setting in the browser's local storage. Whoever can change it can make the plugin encrypt with another certificate. The settings are therefore validated, and the create dialog shows the location and the fingerprint of the certificate.
 
 ## Vulnerability Reporting
 
@@ -54,7 +53,7 @@ Security updates are applied to the latest release only.
 
 If you discover a security vulnerability, please report it via:
 
-1. **GitHub Security Advisories**: [Report a vulnerability](https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin/security/advisories/new)
+1. **GitHub Security Advisories**: [Report a vulnerability](https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin/security/advisories/new)
 
 **Please do not** open public GitHub issues for security vulnerabilities or disclose vulnerabilities publicly before a fix is available.
 
@@ -68,14 +67,14 @@ If you discover a security vulnerability, please report it via:
 Key dependencies with security implications:
 
 - **node-forge**: Used for client-side encryption of secret values with the cluster's sealing certificate. Keep this dependency up to date.
-- **@kinvolk/headlamp-plugin**: Peer dependency providing the Kubernetes API proxy. Update by upgrading your Headlamp installation.
+- **@kinvolk/headlamp-plugin**: Development dependency. The components and the API access it stands for are part of the Headlamp installation, update them by upgrading Headlamp.
 
-The project uses `npm audit` and Renovate to monitor for known vulnerabilities.
+CI fails if a dependency that ships with the plugin has a known vulnerability of moderate severity or higher. Renovate proposes updates.
 
 ## Contact
 
-- **Security Issues**: [GitHub Security Advisories](https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin/security/advisories)
-- **Bug Reports**: [GitHub Issues](https://github.com/privilegedescalation/headlamp-sealed-secrets-plugin/issues)
+- **Security Issues**: [GitHub Security Advisories](https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin/security/advisories)
+- **Bug Reports**: [GitHub Issues](https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin/issues)
 
 ## License
 

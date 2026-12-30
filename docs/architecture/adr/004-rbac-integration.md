@@ -1,6 +1,6 @@
 # ADR 004: RBAC-Aware UI
 
-**Status**: Accepted
+**Status**: Superseded by [ADR 008](008-headlamp-building-blocks.md)
 
 **Date**: 2026-02-11
 

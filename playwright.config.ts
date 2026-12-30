@@ -14,6 +14,8 @@ export default defineConfig({
     // Installed on GitHub's runners and most desktops, no download needed
     channel: 'chrome',
     actionTimeout: 10_000,
-    trace: 'retain-on-failure',
+    trace: 'off',
+    screenshot: 'off',
+    video: 'off',
   },
 });

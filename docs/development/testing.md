@@ -16,11 +16,16 @@ These run the main workflows in a real Headlamp with a real controller. You need
 
 ```bash
 pnpm run build
-e2e/up.sh          # HEADLAMP_VERSION=v0.42.0 e2e/up.sh for another version
-pnpm run e2e
-e2e/down.sh
+(
+  set -e
+  e2e/up.sh  # Use HEADLAMP_VERSION=v0.42.0 to try the minimum version
+  trap 'e2e/down.sh' EXIT
+  pnpm run e2e
+)
 ```
 
-Headlamp stays available on <http://localhost:4466> until `down.sh`, which is also a way to try out a change. It has the clusters `admin` and `restricted`, the same cluster with different permissions.
+For an interactive session, run only the build and startup commands. Headlamp stays available on <http://localhost:4466> until `down.sh`, which is also a way to try out a change. It has the clusters `admin` and `restricted`, the same cluster with different permissions.
+
+Use disposable sample data only. CI removes the fixture even on failure. Browser traces, screenshots, videos and cluster logs can include credentials or values, so CI does not upload them. For public examples use synthetic names, identities, values, URLs and certificates. Review the full frame, filenames and metadata before publication. Never attach a capture from a live deployment.
 
 CI runs them with the oldest supported and a recent version of Headlamp. If you raise the oldest version, change it in `.github/workflows/ci.yaml`, in `artifacthub-pkg.yml` (`version-compat`) and in the README.

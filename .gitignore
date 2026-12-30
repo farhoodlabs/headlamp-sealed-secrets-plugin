@@ -5,6 +5,7 @@ build/
 *.tar.gz
 .env
 .env.local
+.claude/settings.local.json
 .eslintcache
 
 # IDE

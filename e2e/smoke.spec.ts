@@ -171,18 +171,26 @@ test('a user with access to one namespace can list and create there', async ({ p
 
 test('settings are used for the selected cluster after saving', async ({ page }) => {
   await open(page, '/settings/plugins/sealed-secrets');
+  // The backend can return the fixture contexts in either order.
+  const cluster = page.getByRole('combobox', { name: 'Cluster', exact: true });
+  await cluster.click();
+  await page.getByRole('option', { name: 'admin', exact: true }).click();
+  await expect(cluster).toHaveText('admin');
   await expect(page.getByText('Healthy')).toBeVisible();
   await page.getByRole('textbox', { name: 'Controller service name' }).fill('does-not-exist');
   await expect(page.getByText('Not available')).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/plugins$/);
   // Headlamp writes the settings to localStorage with a delay.
-  await page.waitForFunction(() =>
-    localStorage.getItem('pluginConfigs')?.includes('does-not-exist')
-  );
+  await page.waitForFunction(() => {
+    const settings = JSON.parse(localStorage.getItem('pluginConfigs') ?? '{}')['sealed-secrets'];
+    return settings?.clusters?.admin?.controllerName === 'does-not-exist';
+  });
 
   await page.goto('/c/admin/sealedsecrets/keys');
-  await expect(page.getByText(/Failed to fetch the certificate/)).toBeVisible();
+  await expect(
+    page.getByText(/Failed to fetch the certificate from kube-system\/does-not-exist/)
+  ).toBeVisible();
   await page.goto('/c/restricted/sealedsecrets/keys');
   await expect(page.getByText('Healthy')).toBeVisible();
 });

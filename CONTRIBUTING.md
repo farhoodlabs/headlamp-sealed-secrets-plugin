@@ -6,8 +6,8 @@ Thank you for your interest in contributing! This document provides guidelines f
 
 ### Prerequisites
 
-- Node.js 20 or later
-- npm
+- Node.js 22 or later (CI runs 22 and 26; `.nvmrc` selects 22)
+- [pnpm](https://pnpm.io/) (the version is pinned in `package.json`, `corepack enable` picks it up)
 - Access to a Kubernetes cluster with Headlamp and Sealed Secrets installed (for testing)
 - Git
 
@@ -21,23 +21,22 @@ Thank you for your interest in contributing! This document provides guidelines f
 
 2. **Install dependencies:**
    ```bash
-   cd headlamp-sealed-secrets
-   npm install
+   pnpm install
    ```
 
 3. **Start development mode:**
    ```bash
-   npm start
+   pnpm start
    ```
 
 4. **Run tests:**
    ```bash
-   npm test
+   pnpm test
    ```
 
 5. **Build the plugin:**
    ```bash
-   npm run build
+   pnpm run build
    ```
 
 ## Before Submitting
@@ -45,11 +44,11 @@ Thank you for your interest in contributing! This document provides guidelines f
 Before creating a pull request, run all checks locally:
 
 ```bash
-npm run build        # Verify build succeeds
-npm run lint         # Check for linting errors
-npm run tsc          # Type-check TypeScript
-npm test             # Run unit tests
-npm run format:check # Check formatting
+pnpm run build        # Verify build succeeds
+pnpm run lint         # Check for linting errors
+pnpm run tsc          # Type-check TypeScript
+pnpm test              # Run unit tests
+pnpm run format:check # Check formatting
 ```
 
 Also ensure:

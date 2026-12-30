@@ -90,7 +90,13 @@ test('sealing keys are listed without their private keys', async ({ page }) => {
     if (response.url().includes('/namespaces/kube-system/secrets')) responses.push(response.text());
   });
 
-  await open(page, '/c/admin/sealedsecrets/keys');
+  // Through the sidebar: opening the URL directly does not show whether the entry works.
+  await open(page, '/c/admin/sealedsecrets');
+  await expect(page.getByRole('heading', { name: 'Sealed Secrets', exact: true })).toBeVisible();
+  const sidebar = page.getByRole('navigation');
+  await sidebar.getByText('Sealing Keys', { exact: true }).click();
+  await expect(page).toHaveURL(/\/sealedsecrets\/keys$/);
+  await expect(page.getByRole('heading', { name: 'Sealing Certificate' })).toBeVisible();
   await expect(page.getByText('Healthy')).toBeVisible();
   await expect(page.getByText('Current', { exact: true })).toBeVisible();
 
@@ -105,6 +111,9 @@ test('sealing keys are listed without their private keys', async ({ page }) => {
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: /Download/ }).click();
   expect((await download).suggestedFilename()).toBe('sealed-secrets-cert.pem');
+
+  await sidebar.getByText('All Sealed Secrets', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sealed Secrets', exact: true })).toBeVisible();
 });
 
 test('a user with access to one namespace can list and create there', async ({ page }) => {

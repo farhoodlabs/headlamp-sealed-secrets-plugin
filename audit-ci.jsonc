@@ -2,8 +2,8 @@
   "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
   "package-manager": "pnpm",
   // Blocks on moderate and above for everything that ships in dist/main.js.
-  // The development tree (Headlamp SDK, vitest, storybook, ...) is reported by
-  // a second CI step.
+  // The development tree (Headlamp SDK, vitest, storybook, ...) is checked by
+  // a separate CI step that blocks high and critical findings.
   "skip-dev": true,
   "moderate": true,
   "allowlist": []

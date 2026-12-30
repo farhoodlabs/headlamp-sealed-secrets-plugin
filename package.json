@@ -1,6 +1,6 @@
 {
   "name": "sealed-secrets",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Headlamp plugin for Bitnami Sealed Secrets - manage encrypted Kubernetes secrets",
   "files": [
     "dist",
@@ -18,7 +18,9 @@
   "author": "farhoodlabs",
   "license": "Apache-2.0",
   "headlamp": {
-    "i18n": ["es"],
+    "i18n": [
+      "es"
+    ],
     "extraDist": {
       "LICENSE": "LICENSE",
       "README.md": "README.md"

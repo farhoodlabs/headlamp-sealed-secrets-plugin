@@ -45,6 +45,7 @@ jobs:
 
       - name: Check
         run: |
+          node scripts/release-notes.mjs "$VERSION" > "$RUNNER_TEMP/release-notes.md"
           pnpm run lint --max-warnings 0
           pnpm run tsc
           pnpm test
@@ -103,7 +104,7 @@ jobs:
         run: |
           git tag "v$VERSION"
           git push origin "v$VERSION"
-          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --generate-notes "sealed-secrets-$VERSION.tar.gz"
+          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" "sealed-secrets-$VERSION.tar.gz"
 
       - name: Prepare version bump PR
         run: |

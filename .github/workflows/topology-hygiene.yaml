@@ -6,16 +6,49 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  topology-hygiene:
+  # Candidate dispatches run the scan before publication. Only release PRs
+  # can check the resulting published archive.
+  promotion-gate:
+    name: Promotion Gate
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Run the verifier from the trusted base. Never execute the release branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Verify candidate runs, tag and published package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/check-promotion.sh
+
+  topology-hygiene:
+    # Keep the existing required check running even if its dependency
+    # failed or was skipped. A skipped required job can otherwise allow merge.
+    needs: promotion-gate
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful verification on release PRs
+        if: always() && github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/') && needs.promotion-gate.result != 'success'
+        run: |
+          echo "::error::Release promotion was not verified. Check the Promotion Gate job."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Scan for cluster-internal service names
         run: |

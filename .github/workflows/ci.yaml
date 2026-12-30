@@ -32,11 +32,19 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run artifacthub:check
+      - name: Validate Renovate configuration
+        if: matrix.node == '26'
+        run: npm exec --yes --package=renovate@45.60.2 -- renovate-config-validator --strict --no-global renovate.json
       - run: pnpm run lint --max-warnings 0
       - run: pnpm run tsc
       - run: pnpm run format:check
       - run: pnpm test
       - run: pnpm run build
+      - name: Check the Vite Storybook build
+        if: matrix.node == '22'
+        run: pnpm run storybook-build --quiet
+      - name: Test the promotion checks
+        run: bash scripts/test-promotion.sh
 
   smoke:
     name: Smoke test (Headlamp ${{ matrix.headlamp }})
@@ -77,5 +85,5 @@ jobs:
           node-version: '22'
       - name: Audit shipped dependencies
         run: pnpm dlx audit-ci@8.1.1 --config ./audit-ci.jsonc
-      - name: Report development dependencies
-        run: pnpm audit --dev --audit-level high || echo "::warning::Development dependencies have advisories. They do not ship in the plugin."
+      - name: Audit development dependencies
+        run: pnpm audit --dev --audit-level high

@@ -1,5 +1,7 @@
 node_modules/
 dist/
+storybook-static/
+.storybook/storybook.lock
 build/
 .headlamp-plugin/
 *.tar.gz

@@ -6,7 +6,7 @@ Thank you for your interest in contributing! This document provides guidelines f
 
 ### Prerequisites
 
-- Node.js 22 or later (CI runs 22 and 26; `.nvmrc` selects 22)
+- Node.js 22.13+ or 24 and later (CI runs 22 and 26; `.nvmrc` selects 22)
 - [pnpm](https://pnpm.io/) (the version is pinned in `package.json`, `corepack enable` picks it up)
 - Access to a Kubernetes cluster with Headlamp and Sealed Secrets installed (for testing)
 - Git
@@ -70,7 +70,17 @@ Also ensure:
 
 1. Move the entries under "Unreleased" in `CHANGELOG.md` to the new version, and describe it under `changes` in `artifacthub-pkg.yml`. The workflow publishes that changelog section verbatim. Preview it with `node scripts/release-notes.mjs 1.1.1` using your version. Use only synthetic samples and links to reviewed public content.
 2. Run the **Release** workflow with the version. It builds a candidate branch with the new version, archive URL and checksum. Only after CI, smoke tests, dependency audit and topology checks pass for that commit does it publish the tag and archive.
-3. Open the PR that the summary of the workflow run links to, and merge it. ArtifactHub picks the version up from `main` within the hour.
+3. Open the version PR linked in the workflow summary after publication. Promotion Gate runs only for `release/vX.Y.Z` branches targeting `main`. It verifies successful CI and topology dispatches for the head commit, the release tag, package identity, public archive URL, downloaded checksum and packaged manifest. Wait for all checks before merging. Artifact Hub indexes the metadata from `main`.
+
+## Development tools
+
+Run `pnpm storybook` for a local component preview or `pnpm storybook-build` for a static build. The SDK provides a legacy Webpack preset. This project uses the Vite builder to avoid the unpatched minifier in that Webpack dependency tree. The package overrides also update the SDK's archive, parser, test and translation tools. Reassess them with each SDK upgrade. CI checks the frozen lockfile, audits shipped and development packages separately and builds the preview.
+
+## Dependency maintenance
+
+Renovate uses the default branch, groups compatible npm and GitHub Actions updates, pins action digests and refreshes the pnpm lockfile on Saturday. The regular schedule is weekends in UTC. GitHub vulnerability alerts can run outside that schedule. The oldest Headlamp smoke test is a compatibility floor. Update it deliberately alongside the plugin compatibility declaration. Renovate tracks the newer smoke version, controller, audit and validator CLI versions.
+
+Run `npm exec --yes --package=renovate@45.60.2 -- renovate-config-validator --strict --no-global renovate.json` with a current Node 26 release to check the configuration. Use `renovate --platform=local --dry-run=extract` to inspect dependency discovery without opening PRs.
 
 ## License
 

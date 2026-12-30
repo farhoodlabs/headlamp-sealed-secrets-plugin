@@ -4,13 +4,26 @@
     "config:recommended",
     "helpers:pinGitHubActionDigests"
   ],
-  "baseBranches": [
-    "main"
-  ],
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "schedule": [
-    "every weekend"
+    "* * * * 0,6"
   ],
   "prConcurrentLimit": 10,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "* 0-5 * * 6"
+    ]
+  },
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": [
+      "at any time"
+    ],
+    "minimumReleaseAge": "0 days"
+  },
   "packageRules": [
     {
       "matchManagers": [
@@ -28,9 +41,55 @@
       ],
       "matchUpdateTypes": [
         "minor",
-        "patch"
+        "patch",
+        "digest",
+        "pinDigest"
       ],
-      "groupName": "github-actions minor and patch"
+      "groupName": "GitHub Actions updates"
+    },
+    {
+      "matchDepNames": [
+        "kubernetes-sigs/headlamp"
+      ],
+      "groupName": "Headlamp smoke test version"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^e2e\\/up\\.sh$/",
+        "/^\\.github\\/workflows\\/ci\\.yaml$/"
+      ],
+      "matchStrings": [
+        "HEADLAMP_VERSION:-v(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "headlamp: \\['v[^']+', 'v(?<currentValue>\\d+\\.\\d+\\.\\d+)'\\]"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "kubernetes-sigs/headlamp",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^e2e\\/up\\.sh$/"
+      ],
+      "matchStrings": [
+        "SEALED_SECRETS_VERSION:-v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "bitnami-labs/sealed-secrets",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github\\/workflows\\/ci\\.yaml$/"
+      ],
+      "matchStrings": [
+        "(?:dlx |--package=)(?<depName>audit-ci|renovate)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "npm"
     }
   ]
 }

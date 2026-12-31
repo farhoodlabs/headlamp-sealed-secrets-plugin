@@ -65,6 +65,10 @@ See [SECURITY.md](SECURITY.md) for the security model and how to report a vulner
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Bugs and ideas are welcome in the [issues](https://github.com/farhoodlabs/headlamp-sealed-secrets-plugin/issues).
 
+## Support the project
+
+[Farhood Labs sponsorship and ways to help](https://github.com/farhoodlabs/.github/blob/main/SPONSORSHIP.md)
+
 ## License
 
 [Apache License 2.0](LICENSE)
